@@ -10,6 +10,7 @@ package com.clustercontrol.notify.factory;
 
 import java.sql.Timestamp;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -487,6 +488,12 @@ public class NotifyDispatcher {
 									&& notifyInfo.getRenotifyType() == RenotifyTypeConstant.TYPE_NO_NOTIFY) {
 								// 再通知なしの場合は同一重要度内に存在する通知履歴を取得します。
 								history = getNotifyHistoryEntityByFacilityIdAndPluginIdAndMonitorIdAndNotifyIdAndPriority(entityPk, notifyHistoryEntityMap, priority);
+							} else if (isPriorityChangeJudgeAcross
+									&& notifyInfo.getRenotifyType() == RenotifyTypeConstant.TYPE_PERIOD) {
+								// 判定条件を跨ぐ重要度変化が有効な場合は、同一重要度の最新通知履歴を基準に抑止判定する。
+								// 同一サブキーで重要度は変化しない前提のため、exact PK の履歴による重要度変化判定は行わない。
+								history = getLatestNotifyHistoryEntityByFacilityIdAndPluginIdAndMonitorIdAndNotifyIdAndPriority(
+										entityPk, notifyHistoryEntityMap, priority);
 							} else {
 								history = getNotifyHistoryEntity(entityPk, notifyHistoryEntityMap);
 							}
@@ -522,7 +529,13 @@ public class NotifyDispatcher {
 							return isNotifyPriority;
 						} else {
 							if (history == null) {
-								history = getNotifyHistoryEntity(entityPk, notifyHistoryEntityMap);
+								if (isPriorityChangeJudgeAcross) {
+									// 判定条件を跨ぐ重要度変化が有効な場合は、同一重要度の最新通知履歴を基準に抑止判定する。
+									history = getLatestNotifyHistoryEntityByFacilityIdAndPluginIdAndMonitorIdAndNotifyIdAndPriority(
+												entityPk, notifyHistoryEntityMap, priority);
+									} else {
+										history = getNotifyHistoryEntity(entityPk, notifyHistoryEntityMap);
+									}
 							}
 							if(outputDate != null && outputDate.getTime() >=
 									(history.getLastNotify() + (notifyInfo.getRenotifyPeriod() * 60 * 1000l))){
@@ -530,8 +543,13 @@ public class NotifyDispatcher {
 									m_log.debug("update notify history." + pkStr);
 								}
 								// 通知時刻が抑制期間を超えている場合
-								history.setLastNotify(outputDate.getTime());
-								history.setPriority(priority);
+								NotifyHistoryEntity historyToUpdate = history;
+								if (isPriorityChangeJudgeAcross) {
+									historyToUpdate = getOrCreateNotifyHistoryEntity(entityPk,
+											notifyHistoryEntityMap, em);
+								}
+								historyToUpdate.setLastNotify(outputDate.getTime());
+								historyToUpdate.setPriority(priority);
 								if( m_log.isDebugEnabled() ){
 									m_log.debug("notify OK. (RENOTIFY PERIOD)." + pkStr);
 								}
@@ -616,6 +634,32 @@ public class NotifyDispatcher {
 		}
 		return entity;
 	}
+
+	/**
+	 * 現在受信したサブキーに紐づく通知履歴を取得し、存在しなければ新規作成します。
+	 *
+	 * @param pk 通知履歴PK
+	 * @param notifyHistoryEntityMap 通知履歴一覧
+	 * @param em EntityManagerオブジェクト
+	 * @return 通知履歴
+	 * @throws NotifyNotFound
+	 */
+	private static NotifyHistoryEntity getOrCreateNotifyHistoryEntity(
+			NotifyHistoryEntityPK pk,
+			Map<NotifyHistoryEntityPK, NotifyHistoryEntity> notifyHistoryEntityMap,
+			HinemosEntityManager em)
+			throws NotifyNotFound {
+		NotifyHistoryEntity entity = notifyHistoryEntityMap.get(pk);
+		if (entity != null) {
+			return entity;
+		}
+
+		entity = new NotifyHistoryEntity(pk.getFacilityId(), pk.getPluginId(), pk.getMonitorId(),
+				pk.getNotifyId(), pk.getSubKey());
+		em.persist(entity);
+		notifyHistoryEntityMap.put(pk, entity);
+		return entity;
+	}
 	
 	private static boolean checkCalendar(String calendarId) throws HinemosUnknown {
 		long now = HinemosTime.getDateInstance().getTime();
@@ -686,6 +730,55 @@ public class NotifyDispatcher {
 						.findFirst()
 						.orElse(null);
 			}
+		}
+
+		if (entity == null) {
+			throw new NotifyNotFound();
+		}
+		return entity;
+	}
+
+	/**
+	 * 取得失敗を除いた同一重要度内に存在する通知履歴のうち、最新通知日時の履歴を取得します。
+	 *
+	 * @param pk 通知履歴PK
+	 * @param notifyHistoryEntityMap 通知履歴一覧
+	 * @param priority 重要度
+	 * @return 通知履歴
+	 * @throws NotifyNotFound
+	 */
+	private static NotifyHistoryEntity getLatestNotifyHistoryEntityByFacilityIdAndPluginIdAndMonitorIdAndNotifyIdAndPriority(
+			NotifyHistoryEntityPK pk,
+			Map<NotifyHistoryEntityPK, NotifyHistoryEntity> notifyHistoryEntityMap,
+			int priority)
+			throws NotifyNotFound {
+
+		List<NotifyHistoryEntity> entityList = new ArrayList<>(notifyHistoryEntityMap.values());
+		NotifyHistoryEntity entity = null;
+		if (HinemosModuleConstant.MONITOR_HTTP_SCENARIO.equals(pk.getPluginId())) {
+			// HTTPシナリオは取得成功時にサブキーが空なので例外的に処理
+			entity = entityList.stream()
+					.filter(notifyHistoryEntity -> notifyHistoryEntity.getId().getFacilityId().equals(pk.getFacilityId())
+							&& notifyHistoryEntity.getId().getPluginId().equals(pk.getPluginId())
+							&& notifyHistoryEntity.getId().getMonitorId().equals(pk.getMonitorId())
+							&& notifyHistoryEntity.getId().getNotifyId().equals(pk.getNotifyId())
+							&& notifyHistoryEntity.getPriority().equals(priority)
+							&& notifyHistoryEntity.getLastNotify() != null)
+					.max(Comparator.comparing(NotifyHistoryEntity::getLastNotify))
+					.orElse(null);
+		} else {
+			// 同一重要度(取得失敗＝subkeyがブランクを除く)内に存在する通知履歴のうち、最新通知日時の履歴を取得する。
+			entity = entityList.stream()
+					.filter(notifyHistoryEntity -> notifyHistoryEntity.getId().getFacilityId().equals(pk.getFacilityId())
+							&& notifyHistoryEntity.getId().getPluginId().equals(pk.getPluginId())
+							&& notifyHistoryEntity.getId().getMonitorId().equals(pk.getMonitorId())
+							&& notifyHistoryEntity.getId().getNotifyId().equals(pk.getNotifyId())
+							&& notifyHistoryEntity.getPriority().equals(priority)
+							&& notifyHistoryEntity.getId().getSubKey() != null
+							&& !notifyHistoryEntity.getId().getSubKey().isEmpty()
+							&& notifyHistoryEntity.getLastNotify() != null)
+					.max(Comparator.comparing(NotifyHistoryEntity::getLastNotify))
+					.orElse(null);
 		}
 
 		if (entity == null) {

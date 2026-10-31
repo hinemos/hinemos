@@ -221,7 +221,13 @@ public class ModifyJobKick {
 					for (JobLinkExpInfo jobLinkExpInfo : jobLinkRcv.getJobLinkExpList()) {
 						JobLinkJobkickExpInfoEntity entity = new JobLinkJobkickExpInfoEntity(
 								info.getId(), jobLinkExpInfo.getKey());
-						entity.setValue(jobLinkExpInfo.getValue());
+						String value = jobLinkExpInfo.getValue();
+						if (value == null) {
+							m_log.debug("addJobKick() : job link expansion value is null. use empty string. "
+									+ "jobkickId=" + info.getId() + ", key=" + jobLinkExpInfo.getKey());
+							value = "";
+						}
+						entity.setValue(value);
 						em.persist(entity);
 						entity.relateToJobKickEntity(jobKickEntity);
 						jobKickEntity.getJobLinkJobkickExpInfoEntities().add(entity);
@@ -415,6 +421,11 @@ public class ModifyJobKick {
 				bean.setSessionPremakeDate(jobSchedule.getSessionPremakeDate());
 				bean.setSessionPremakeToDate(jobSchedule.getSessionPremakeToDate());
 				bean.setSessionPremakeInternalFlg(jobSchedule.getSessionPremakeInternalFlg());
+
+				if (isDeletePremake) {
+					// 既に作成されたジョブセッションを削除
+					DeletePremakeWorker.deletePremakeSync(info.getId());
+				}
 			} else if (jobkickType == JobKickConstant.TYPE_FILECHECK) {
 				// ファイルチェック
 				if (!(info instanceof JobFileCheck)) {
@@ -477,7 +488,13 @@ public class ModifyJobKick {
 							em.persist(jobLinkJobkickExpInfoEntity);
 							jobLinkJobkickExpInfoEntity.relateToJobKickEntity(bean);
 						}
-						jobLinkJobkickExpInfoEntity.setValue(jobLinkExpInfo.getValue());
+						String value = jobLinkExpInfo.getValue();
+						if (value == null) {
+							m_log.debug("modifyJobKick() : job link expansion value is null. use empty string. "
+									+ "jobkickId=" + info.getId() + ", key=" + jobLinkExpInfo.getKey());
+							value = "";
+						}
+						jobLinkJobkickExpInfoEntity.setValue(value);
 						jobLinkJobkickExpInfoEntityPKList.add(jobLinkJobkickExpInfoEntityPK);
 					}
 				}
@@ -491,6 +508,8 @@ public class ModifyJobKick {
 			throw e;
 		} catch (ObjectPrivilege_InvalidRole e) {
 			throw e;
+		} catch (HinemosUnknown e) {
+			throw e;
 		} catch (Exception e) {
 			m_log.warn("modifyJobKick() : "
 					+ e.getClass().getSimpleName() + ", " + e.getMessage(), e);
@@ -501,15 +520,6 @@ public class ModifyJobKick {
 			// ジョブスケジュール定義、ジョブセッション事前生成のスケジュール定義の登録・削除
 			registScheduler(info.isValid().booleanValue(), isPremakeSchedule, (JobSchedule)info);
 
-			// ジョブセッション削除
-			if (isDeletePremake) {
-				try {
-					// 既に作成されたジョブセッションを削除
-					DeletePremakeWorker.deletePremake(info.getId());
-				} catch (HinemosUnknown e) {
-					m_log.error(e);
-				}
-			}
 		} else if (jobkickType == JobKickConstant.TYPE_JOBLINKRCV) {
 			// ジョブ連携受信実行契機スケジュール定義
 			registJobLinkRcvScheduler(info.isValid().booleanValue(), (JobLinkRcv)info);
@@ -812,9 +822,16 @@ public class ModifyJobKick {
 			}
 			//削除
 			em.remove(jobKickEntity);
+			
+			if (jobkickType != null && jobkickType == JobKickConstant.TYPE_SCHEDULE) {
+				// 既に作成されたジョブセッションを削除
+				DeletePremakeWorker.deletePremakeSync(jobkickId);
+			}
 		} catch (JobInfoNotFound e) {
 			throw e;
 		} catch (ObjectPrivilege_InvalidRole e) {
+			throw e;
+		} catch (HinemosUnknown e) {
 			throw e;
 		} catch (Exception e) {
 			m_log.warn("deleteSchedule() : "
@@ -830,9 +847,7 @@ public class ModifyJobKick {
 					// CronTriggerを削除
 					SchedulerPlugin.deleteJob(SchedulerPlugin.toSchedulerTypeForDBMS(QuartzConstant.GROUP_NAME), jobkickId, QuartzConstant.GROUP_NAME);
 					SchedulerPlugin.deleteJob(SchedulerPlugin.toSchedulerTypeForDBMS(QuartzConstant.GROUP_NAME_FOR_JOBPREMAKE), jobkickId, QuartzConstant.GROUP_NAME_FOR_JOBPREMAKE);
-					// 既に作成されたジョブセッションを削除
-					DeletePremakeWorker.deletePremake(jobkickId);
-	
+
 				} catch (HinemosUnknown e) {
 					m_log.error(e);
 				}

@@ -12,50 +12,53 @@
 
 Hinemos is an integrated operations management software that maximizes the cost advantages of open source software to achieve "operational automation" such as "monitoring" and "jobs" for increasingly complex large-scale IT systems.
 
-[README(Japanese version)](README.jp.md)  | [Hinemos Portal](http://www.hinemos.info/en/top) | [Latest Packages](https://github.com/hinemos/hinemos/releases/tag/v7.1.2#packages_712)
+[README(Japanese version)](README.jp.md)  | [Hinemos Portal](http://www.hinemos.info/en/top) | [Package Downloads](https://github.com/hinemos/hinemos/releases/tag/v7.1.2_2#packages)
 
-## Installation
+## Installation and Upgrade
 
-Hinemos can be installed with a single command.
+The Hinemos Manager can be installed or upgraded using the following commands.
 
 - For installing the Manager
   - RHEL 7.x  
-```$ rpm -ivh https://github.com/hinemos/hinemos/releases/download/v7.1.2/hinemos-7.1-manager-7.1.2-1.el7.x86_64.rpm```
+```$ rpm -ivh https://github.com/hinemos/hinemos/releases/download/v7.1.2_2/hinemos-7.1-manager-7.1.2-2.el7.x86_64.rpm```
   - RHEL 8.x  
-```$ rpm -ivh https://github.com/hinemos/hinemos/releases/download/v7.1.2/hinemos-7.1-manager-7.1.2-1.el8.x86_64.rpm```
+```$ rpm -ivh https://github.com/hinemos/hinemos/releases/download/v7.1.2_2/hinemos-7.1-manager-7.1.2-2.el8.x86_64.rpm```
   - RHEL 9.x  
-```$ rpm -ivh https://github.com/hinemos/hinemos/releases/download/v7.1.2/hinemos-7.1-manager-7.1.2-1.el9.x86_64.rpm```
+```$ rpm -ivh https://github.com/hinemos/hinemos/releases/download/v7.1.2_2/hinemos-7.1-manager-7.1.2-2.el9.x86_64.rpm```
 
+- For upgrading the Manager
+  Upgrade the existing Hinemos Manager to Release Number 2 of the same version.
 
-- For installing the Web Client
   - RHEL 7.x  
-```$ rpm -ivh https://github.com/hinemos/hinemos/releases/download/v7.1.2/hinemos-7.1-web-7.1.2-1.el7.x86_64.rpm```
+```$ rpm -Uvh --prefix=[Hinemos Manager installation directory] https://github.com/hinemos/hinemos/releases/download/v7.1.2_2/hinemos-7.1-manager-7.1.2-2.el7.x86_64.rpm```
   - RHEL 8.x  
-```$ rpm -ivh https://github.com/hinemos/hinemos/releases/download/v7.1.2/hinemos-7.1-web-7.1.2-1.el8.x86_64.rpm```
+```$ rpm -Uvh --prefix=[Hinemos Manager installation directory] https://github.com/hinemos/hinemos/releases/download/v7.1.2_2/hinemos-7.1-manager-7.1.2-2.el8.x86_64.rpm```
   - RHEL 9.x  
-```$ rpm -ivh https://github.com/hinemos/hinemos/releases/download/v7.1.2/hinemos-7.1-web-7.1.2-1.el9.x86_64.rpm```
+```$ rpm -Uvh --prefix=[Hinemos Manager installation directory] https://github.com/hinemos/hinemos/releases/download/v7.1.2_2/hinemos-7.1-manager-7.1.2-2.el9.x86_64.rpm```
 
 See the install document for details.
 
-## ver. 7.1 New Features
+## ver. 7.1 New Features (Release Number: 2)
 
-- Hinemos Migration Assistant (Migration support tool from other products)
-    - #19379 Hinemos Migration Assistant
+No new features have been added.
 
-## ver. 7.1 Improvements
+## ver. 7.1 Improvements (Release Number: 2)
 
-- General
-    - #17640 TLS1.3 support
-    - #19151 Oracle Linux 9 support
-    - #19155 Amazon Linux 2023 support
+- Repository
+  - #7119031 Add an option to control whether nodes are disabled when communication with agents times out in the DHCP support feature
 
-- Mission-critical Feature
-    - #17619 FIP and second split-brain prevention mechanism support on OCI
-    - #19530 Second split-brain prevention mechanism support on Google Cloud
+- Calendar
+  - #7119223 Improve display performance for calendars containing a large number of detailed settings with substitution enabled
 
-- Cloud Management Feature (Scheduled to be released in July 2024)
-    - #18239 Cloud Management Feature Google Cloud support
-    - #18238 Cloud Management Feature OCI support
+- Maintenance
+  - #7120381 Enhance hinemos_clear_tmp.sh/ps1 to display a list and count of data to be cleared
+
+- Self-check
+  - #7119973 Add SNMPv3 support for SNMP polling used by the Manager's self-check feature
+  - #7122015 Improve the self-check feature to help users identify incorrect SNMP connection settings
+
+- Account
+  - #7122433 Restrict users who do not belong to the Administrators role from modifying the Administrators role and its member users
 
 For details, refer to [release note](https://github.com/hinemos/hinemos/releases).
 

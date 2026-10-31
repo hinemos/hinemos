@@ -85,6 +85,9 @@ public class CalendarUtil {
 			return false;
 		}
 		
+		// 振替判定はdetailInfo3毎ではなく詳細リスト全体に対する判定のため、1度判定したあとは 
+		// 起点となるdetailInfo3が変わっても判定結果は変わらないので再度の判定は不要。substituteCheckedで実施状況を管理。
+		boolean substituteChecked = false;
 		for (CalendarDetailInfo detailInfo3 : info.getCalendarDetailList()) {
 			// 現在の日付にhitする詳細情報があるなら、稼動情報を返す
 			if (isRunByDetailDateTime(detailInfo3, date)) {
@@ -96,8 +99,10 @@ public class CalendarUtil {
 					return false;
 				}
 			}
-			if (detailInfo3.isSubstituteFlg() && detailInfo3.isOperateFlg()) {
+			// 以下のロジックは振替判定実装につき、substituteCheckedにてチェック済み管理を行い、重複実行を抑止。
+			if (!substituteChecked && detailInfo3.isSubstituteFlg() && detailInfo3.isOperateFlg()) {
 				m_log.trace("振り替え情報があった description:" + detailInfo3.getDescription());
+				substituteChecked = true;
 				boolean findhikadou = false;
 				for (CalendarDetailInfo detailInfo : info.getCalendarDetailList()) {
 					if (!detailInfo.isSubstituteFlg()) {

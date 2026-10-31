@@ -85,6 +85,9 @@ import com.clustercontrol.xcloud.util.RepositoryControllerBeanWrapper;
 public class InstanceUpdater {
 	private static final Logger logger = Logger.getLogger(InstanceUpdater.class);
 	
+	/** DBに登録できるIPアドレスの最大数 */
+	private static final int MAX_IPV4_COUNT = 8;
+	
 	private interface InstanceUpdatorCallback {
 		void onFound(LocationEntity location, CloudLoginUserEntity user, InstanceEntity instance, IResourceManagement.Instance platform);
 		void onUpdate(LocationEntity location, CloudLoginUserEntity user, InstanceEntity instance, IResourceManagement.Instance platform);
@@ -233,6 +236,16 @@ public class InstanceUpdater {
 		
 		return ips.get(0);
 	}
+
+	protected List<String> limitIpv4AddressesForDb(List<String> ips) {
+		if (ips == null || ips.isEmpty()) {
+			return ips;
+		}
+		if (ips.size() > MAX_IPV4_COUNT) {
+			return new ArrayList<>(ips.subList(0, MAX_IPV4_COUNT));
+		}
+		return ips;
+	}
 	
 	public InstanceEntity addNewInstanceWithLock(LocationEntity location, CloudLoginUserEntity user, String instanceName, String memo, List<Tag> tags, IResourceManagement.Instance platformInstance) throws CloudManagerException {
 		logger.info("Add new instance "+instanceName+"...");
@@ -303,7 +316,7 @@ public class InstanceUpdater {
 		instanceEntity.setPlatform(platformInstance.getPlatform());
 		instanceEntity.setInstanceStatusAsPlatform(platformInstance.getInstanceStatusAsPlatform());
 		instanceEntity.setResourceTypeAsPlatform(platformInstance.getResourceTypeAsPlatform());
-		instanceEntity.setIpAddresses(platformInstance.getIpAddresses());
+		instanceEntity.setIpAddresses(limitIpv4AddressesForDb(platformInstance.getIpAddresses()));
 		
 		for (IResourceManagement.ExtendedProperty entry: platformInstance.getExtendedProperty()) {
 			ExtendedProperty ep = new ExtendedProperty();
@@ -617,7 +630,7 @@ public class InstanceUpdater {
 		instanceEntity.setName(CloudUtil.truncateString(instanceName, CloudUtil.INSTANCE_NAME_MAX_BYTE));
 		instanceEntity.setInstanceStatus(platformInstance.getInstanceStatus());
 		instanceEntity.setInstanceStatusAsPlatform(platformInstance.getInstanceStatusAsPlatform());
-		instanceEntity.setIpAddresses(platformInstance.getIpAddresses());
+		instanceEntity.setIpAddresses(limitIpv4AddressesForDb(platformInstance.getIpAddresses()));
 		instanceEntity.setPlatform(platformInstance.getPlatform());
 		
 		CollectionComparator.compare(platformInstance.getExtendedProperty(), instanceEntity.getExtendedProperties().entrySet(),

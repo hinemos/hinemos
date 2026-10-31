@@ -1283,8 +1283,8 @@ public class JobControllerBean implements CheckFacility {
 
 			jtm.commit();
 			
-			// キャッシュの削除
-			FullJob.removeCache(jobunitId);
+			// キャッシュの更新
+			FullJob.updateCache(jobunitId);
 		} catch (HinemosUnknown | JobMasterNotFound | UserNotFound | InvalidRole | JobInvalid | InvalidSetting e) {
 			if (jtm != null){
 				jtm.rollback();

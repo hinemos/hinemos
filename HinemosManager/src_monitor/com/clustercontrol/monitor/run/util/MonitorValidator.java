@@ -1213,6 +1213,12 @@ public class MonitorValidator {
 		else {
 			//Page value validity check
 			for (Page p: checkInfo.getPages()) {
+				// pattern null check
+				if (p.getPatterns().isEmpty()) {
+					InvalidSetting e = new InvalidSetting(MessageConstant.MESSAGE_PLEASE_SET_PAGE_CONTENT_DETERMINE_PATTERNS.getMessage());
+					m_log.info("validateHttpScenario() : " + e.getClass().getSimpleName() + ", " + e.getMessage());
+					throw e;
+				}
 				//URL null check
 				if (p.getUrl() == null || "".equals(p.getUrl())){
 					InvalidSetting e = new InvalidSetting(MessageConstant.MONITOR_HTTP_SCENARIO_PAGE_URL.getMessage());

@@ -102,8 +102,11 @@ public class SearchConnectionExecutor {
 
 			NodeInfo node = bean.getNode(id);
 			for (NodeNetworkInterfaceInfo info :node.getNodeNetworkInterfaceInfo()) {
-				// NICのMACアドレスを大文字に変換して取得する
-				String nicMacAddress = info.getNicMacAddress().toUpperCase();
+				// 比較前に内部比較用形式へ正規化し、できない場合は生文字列を使う
+				String nicMacAddress = MacAddressUtil.getComparableMacAddress(info.getNicMacAddress());
+				if (nicMacAddress == null) {
+					continue;
+				}
 				if (!macFacilityMap.containsKey(nicMacAddress)) {
 					// まだマップに登録されていないMACアドレスの場合
 					macFacilityMap.putIfAbsent(nicMacAddress, new ArrayList<String>());
@@ -180,16 +183,16 @@ public class SearchConnectionExecutor {
 			m_log.debug("polling done (" + node.getFacilityId() +") : " + (now - start) + "ms");
 
 			for (String key : tmpTable.keySet()) {
-				// NW機器から取得したMACアドレスを大文字に変換したものを格納する
-				String macAddress ="";
+				String macAddress = null;
 				if (tmpTable.getValue(key).getValue() != null){
-					macAddress = tmpTable.getValue(key).getValue().toString().toUpperCase();
+					// 比較前に内部比較用形式へ正規化し、できない場合は生文字列を使う
+					macAddress = MacAddressUtil.getComparableMacAddress(tmpTable.getValue(key).getValue().toString());
 				} else {
 					m_log.debug("call(): Polling target facilityID: [" + node.getFacilityId() + "] did not respond to OID: " + key);
 					continue;
 				}
 				
-				if (!macFacilityMap.containsKey(macAddress)) {
+				if (macAddress == null || !macFacilityMap.containsKey(macAddress)) {
 					continue;
 				}
 				for (String target : macFacilityMap.get(macAddress)) {

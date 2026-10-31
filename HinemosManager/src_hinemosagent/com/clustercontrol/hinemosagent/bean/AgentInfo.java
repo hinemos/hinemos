@@ -77,7 +77,11 @@ public class AgentInfo implements Cloneable, Serializable {
 		if (getDhcpUpdateMode().equals(DhcpUpdateMode.ip)) {
 			try {
 				// DHCPサポート機能が有効な場合ノードを無効化する。
-				DhcpSupport.nullfyNodes(facilityId);
+				// ただし、本ケース（エージェントからの問い合わせタイムアウト）ではエージェントが停止していることを確定できないため、
+				// Hinemosプロパティで無効化すべきかを制御する
+				if (HinemosPropertyCommon.dhcp_autoupdate_ipaddress_topic_timeout_node_disable.getBooleanValue()) {
+					DhcpSupport.nullfyNodes(facilityId);
+				}
 			} catch (FacilityNotFound e) {
 				// ノードが削除されている場合、何もしない
 			} catch (HinemosUnknown e) {

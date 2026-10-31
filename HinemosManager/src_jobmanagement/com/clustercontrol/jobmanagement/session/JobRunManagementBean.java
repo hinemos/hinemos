@@ -1465,11 +1465,17 @@ public class JobRunManagementBean {
 				for (JobLinkJobExpInfoEntity expEntity : jobInfoEntity.getJobLinkJobExpInfoEntities()) {
 					JobLinkExpInfo expInfo = new JobLinkExpInfo();
 					expInfo.setKey(expEntity.getId().getKey());
+					String value = expEntity.getValue();
+					if (value == null) {
+						m_log.debug("runJobLinkSendJob() : job link expansion value is null. use empty string. " +
+								"jobId=" + runInstructionInfo.getJobId() + ", key=" + expEntity.getId().getKey());
+						value = "";
+					}
 					expInfo.setValue(
 						ParameterUtil.replaceAllSessionParameterValue(
 							jobInfoEntity,
 							runInstructionInfo.getFacilityId(),
-							expEntity.getValue()));
+							value));
 					expList.add(expInfo);
 				}
 			}
@@ -1650,7 +1656,13 @@ public class JobRunManagementBean {
 						for (JobLinkExpInfo expInfo : sendInfo.getJobLinkExpList()) {
 							JobLinkExpInfoRequest expRequest = new JobLinkExpInfoRequest();
 							expRequest.setKey(expInfo.getKey());
-							expRequest.setValue(expInfo.getValue());
+							String value = expInfo.getValue();
+							if (value == null) {
+								m_log.debug("sendJobLinkMessageManual() : job link expansion value is null. use empty string. " +
+										"joblinkSendSettingId=" + sendInfo.getJoblinkSendSettingId() + ", key=" + expInfo.getKey());
+								value = "";
+							}
+							expRequest.setValue(value);
 							request.getJobLinkExpInfoList().add(expRequest);
 						}
 					}

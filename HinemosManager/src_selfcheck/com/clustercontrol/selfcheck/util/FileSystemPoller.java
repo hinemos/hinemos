@@ -15,6 +15,8 @@ import java.util.Set;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 
+import com.clustercontrol.bean.SnmpProtocolConstant;
+import com.clustercontrol.bean.SnmpSecurityLevelConstant;
 import com.clustercontrol.bean.SnmpVersionConstant;
 import com.clustercontrol.fault.HinemosUnknown;
 import com.clustercontrol.poller.bean.PollerProtocolConstant;
@@ -36,6 +38,12 @@ public class FileSystemPoller {
 	private String snmpCommunity = "public";
 	private int snmpRetries = 0;
 	private int snmpTimeout = 3000;
+	private String snmpSecurityLevel = "";
+	private String snmpUser = "";
+	private String snmpAuthPassword = "";
+	private String snmpPrivPassword = "";
+	private String snmpAuthProtocol = "";
+	private String snmpPrivProtocol = "";
 
 	private static final String SNMP_POLLING_IPADDRESS = "127.0.0.1";
 	private static final String POLLING_TARGET_OID = ".1.3.6.1.2.1.25.2.3.1";
@@ -47,20 +55,33 @@ public class FileSystemPoller {
 	/**
 	 * コンストラクタ
 	 * @param mountPoint 対象となるファイルシステムのマウントポイント
-	 * @param fileSystemMaxUsage ファイルシステム使用率の上限値
 	 * @param snmpPort SNMPポート番号
 	 * @param snmpVersion SNMPバージョン
 	 * @param snmpCommunity SNMPコミュニティ名
 	 * @param snmpRetries SNMPリトライ回数
 	 * @param snmpTimeout SNMPタイムアウト[msec]
+	 * @param snmpSecurityLevel SNMPv3セキュリティレベル
+	 * @param snmpUser SNMPv3ユーザ名
+	 * @param snmpAuthPassword SNMPv3認証パスワード
+	 * @param snmpPrivPassword SNMPv3暗号化パスワード
+	 * @param snmpAuthProtocol SNMPv3認証プロトコル
+	 * @param snmpPrivProtocol SNMPv3暗号化プロトコル
 	 */
-	public FileSystemPoller(String mountPoint, int snmpPort, int snmpVersion, String snmpCommunity, int snmpRetries, int snmpTimeout) {
+	public FileSystemPoller(String mountPoint, int snmpPort, int snmpVersion, String snmpCommunity, int snmpRetries,
+			int snmpTimeout, String snmpSecurityLevel, String snmpUser, String snmpAuthPassword,
+			String snmpPrivPassword, String snmpAuthProtocol, String snmpPrivProtocol) {
 		this.mountPoint = mountPoint;
 		this.snmpPort = snmpPort;
 		this.snmpVersion = snmpVersion;
 		this.snmpCommunity = snmpCommunity;
 		this.snmpRetries = snmpRetries;
 		this.snmpTimeout = snmpTimeout;
+		this.snmpSecurityLevel = snmpSecurityLevel;
+		this.snmpUser = snmpUser;
+		this.snmpAuthPassword = snmpAuthPassword;
+		this.snmpPrivPassword = snmpPrivPassword;
+		this.snmpAuthProtocol = snmpAuthProtocol;
+		this.snmpPrivProtocol = snmpPrivProtocol;
 	}
 
 	/**
@@ -112,12 +133,12 @@ public class FileSystemPoller {
 					snmpRetries,
 					snmpTimeout,
 					oidSet,
-					null,
-					null,
-					null,
-					null,
-					null,
-					null);
+					snmpSecurityLevel,
+					snmpUser,
+					snmpAuthPassword,
+					snmpPrivPassword,
+					snmpAuthProtocol,
+					snmpPrivProtocol);
 
 			// 収集されたMIB値の中から「HOST-RESOURCES-MIB::hrStorageDescr」のものを抽出
 			mibValues = dataTable.getValueSetStartWith(getEntryKey(STORAGE_DESCR_OID));
@@ -186,7 +207,9 @@ public class FileSystemPoller {
 	public static void main(String[] args) {
 		String mountPoint = "/";
 
-		FileSystemPoller poller = new FileSystemPoller(mountPoint, 161, SnmpVersionConstant.TYPE_V2, "public", 1, 3000);
+		FileSystemPoller poller = new FileSystemPoller(mountPoint, 161, SnmpVersionConstant.TYPE_V2, "public", 1,
+				3000, SnmpSecurityLevelConstant.NOAUTH_NOPRIV, "", "", "", SnmpProtocolConstant.MD5,
+				SnmpProtocolConstant.DES);
 
 		int total = poller.getFileSystemTotal();
 		int usage = poller.getFileSystemUsage();

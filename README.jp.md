@@ -12,57 +12,60 @@
 
 Hinemosは大規模、複雑化するITシステムの「監視」や「ジョブ」といった「運用業務の自動化」を実現し、オープンソースソフトウェアが持つコストメリットを最大限に活用できる統合運用管理ソフトウェアです。
 
-[README(English)](README.md) | [Hinemosポータル](http://www.hinemos.info/) | [パッケージダウンロード](https://github.com/hinemos/hinemos/releases/tag/v7.1.2#packages_712)
+[README(English)](README.md) | [Hinemosポータル](http://www.hinemos.info/) | [パッケージダウンロード](https://github.com/hinemos/hinemos/releases/tag/v7.1.2_2#packages)
 
-## インストール
+## インストール・バージョンアップ
 
-Hinemosはコマンドひとつでインストールできます。
+Hinemosマネージャのインストールおよびバージョンアップは、以下のコマンドで実施できます。
 
 - マネージャのインストール
   - RHEL 7.x  
-```$ rpm -ivh https://github.com/hinemos/hinemos/releases/download/v7.1.2/hinemos-7.1-manager-7.1.2-1.el7.x86_64.rpm```
+```$ rpm -ivh https://github.com/hinemos/hinemos/releases/download/v7.1.2_2/hinemos-7.1-manager-7.1.2-2.el7.x86_64.rpm```
   - RHEL 8.x  
-```$ rpm -ivh https://github.com/hinemos/hinemos/releases/download/v7.1.2/hinemos-7.1-manager-7.1.2-1.el8.x86_64.rpm```
+```$ rpm -ivh https://github.com/hinemos/hinemos/releases/download/v7.1.2_2/hinemos-7.1-manager-7.1.2-2.el8.x86_64.rpm```
   - RHEL 9.x  
-```$ rpm -ivh https://github.com/hinemos/hinemos/releases/download/v7.1.2/hinemos-7.1-manager-7.1.2-1.el9.x86_64.rpm```
+```$ rpm -ivh https://github.com/hinemos/hinemos/releases/download/v7.1.2_2/hinemos-7.1-manager-7.1.2-2.el9.x86_64.rpm```
 
+- マネージャのバージョンアップ
+  既存のHinemosマネージャを同一バージョンのパッケージ（リリース番号：2）へ更新します。
 
-- Webクライアントのインストール
   - RHEL 7.x  
-```$ rpm -ivh https://github.com/hinemos/hinemos/releases/download/v7.1.2/hinemos-7.1-web-7.1.2-1.el7.x86_64.rpm```
+```$ rpm -Uvh --prefix=[Hinemosマネージャのインストールディレクトリ] https://github.com/hinemos/hinemos/releases/download/v7.1.2_2/hinemos-7.1-manager-7.1.2-2.el7.x86_64.rpm```
   - RHEL 8.x  
-```$ rpm -ivh https://github.com/hinemos/hinemos/releases/download/v7.1.2/hinemos-7.1-web-7.1.2-1.el8.x86_64.rpm```
+```$ rpm -Uvh --prefix=[Hinemosマネージャのインストールディレクトリ] https://github.com/hinemos/hinemos/releases/download/v7.1.2_2/hinemos-7.1-manager-7.1.2-2.el8.x86_64.rpm```
   - RHEL 9.x  
-```$ rpm -ivh https://github.com/hinemos/hinemos/releases/download/v7.1.2/hinemos-7.1-web-7.1.2-1.el9.x86_64.rpm```
+```$ rpm -Uvh --prefix=[Hinemosマネージャのインストールディレクトリ] https://github.com/hinemos/hinemos/releases/download/v7.1.2_2/hinemos-7.1-manager-7.1.2-2.el9.x86_64.rpm```
 
-詳細は[Hinemos ver.7.1 基本機能マニュアル](https://github.com/hinemos/hinemos/releases/download/v7.1.2/ja_Base_Linux_7.1_rev17.pdf)をご覧下さい。
+詳細は[Hinemos ver.7.1 基本機能マニュアル](https://github.com/hinemos/hinemos/releases/download/v7.1.2_2/ja_Base_Linux_7.1_rev23.pdf)をご覧下さい。
 
 
-## ver.7.1新機能
+## ver.7.1新機能（リリース番号：2）
 
-- Hinemos Migration Assistant（他製品からの移行支援ツール）
-    - #19379 Hinemos Migration Assistant
+新機能の追加はございません。
 
-## ver.7.1機能改善
+## ver.7.1機能改善（リリース番号：2）
 
-- 全般
-    - #17640 TLS1.3対応
-    - #19151 Oracle Linux 9対応
-    - #19155 Amazon Linux 2023対応
+- リポジトリ
+  - #7119031 DHCPサポート機能において、エージェントとの疎通タイムアウト時にノードを無効化するかを制御可能にする
 
-- ミッションクリティカル機能
-    - #17619 OCI上でのFIPと第2のスプリットブレイン防止機構対応
-    - #19530 Google Cloud上での第2のスプリットブレイン防止機構対応
+- カレンダ
+  - #7119223 振り替えが有効な詳細設定を多数含むカレンダ利用時の表示性能改善
 
-- クラウド管理機能（2024年7月リリース予定）
-    - #18239 クラウド管理機能Google Cloud対応
-    - #18238 クラウド管理機能OCI対応
+- メンテナンス
+  - #7120381 hinemos_clear_tmp.sh/ps1にて、クリアの対象となるデータの内容一覧や数を表示できるようにする
+
+- セルフチェック
+  - #7119973 マネージャのセルフチェック機能で使用するSNMPポーリングについて、SNMPv3に対応する
+  - #7122015 セルフチェック機能に関わるSNMPでの接続設定不備についてユーザが気付けるようにする
+
+- アカウント
+  - #7122433 Administratorsロールに所属しないユーザによる、Administratorsロールおよび所属ユーザへの変更操作を制限する
 
 詳細は[リリースノート](https://github.com/hinemos/hinemos/releases)をご覧下さい。
 
 ## ドキュメント
 
-- Hinemos ver.7.1 基本機能マニュアル ([ja_Base_Linux_7.1_rev17.pdf](https://github.com/hinemos/hinemos/releases/download/v7.1.2/ja_Base_Linux_7.1_rev17.pdf) )
+- Hinemos ver.7.1 基本機能マニュアル ([ja_Base_Linux_7.1_rev23.pdf](https://github.com/hinemos/hinemos/releases/download/v7.1.2_2/ja_Base_Linux_7.1_rev23.pdf) )
 
 ## ライセンス
 

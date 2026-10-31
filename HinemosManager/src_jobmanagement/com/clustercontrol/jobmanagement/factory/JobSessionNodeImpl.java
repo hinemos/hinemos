@@ -1042,7 +1042,7 @@ public class JobSessionNodeImpl {
 					if (AgentVersionManager.isUnsupportedVersionError(info)) {
 						// 対象外バージョンのエラーの場合は再実行しない
 						retryFlag = false;
-					} else if (!job.getCommandRetryFlg().booleanValue()) {
+					} else if (!Boolean.TRUE.equals(job.getCommandRetryFlg())) {
 						retryFlag = false;
 					}
 				}
@@ -1392,7 +1392,7 @@ public class JobSessionNodeImpl {
 						//実行状態、終了値、終了・中断日時を設定
 						if(sessionNode.getStatus() == StatusConstant.TYPE_RUNNING){
 							//エラー時に終了にする
-							if(job.getMessageRetryEndFlg().booleanValue()){
+							if(Boolean.TRUE.equals(job.getMessageRetryEndFlg())){
 								//実行状態が実行中の場合、実行状態バッファに終了を設定
 								sessionNode.setStatus(StatusConstant.TYPE_END);
 
@@ -2448,7 +2448,7 @@ public class JobSessionNodeImpl {
 					}
 					info.setCommandType(commandType);
 					info.setStatus(RunStatusConstant.ERROR);
-					info.setMessage(MessageConstant.MESSAGE_AGENT_STOPPED.getMessage());
+					info.setMessage(MessageConstant.MESSAGE_JOB_STOPPED_BY_AGENT_STOPPED_OR_RESTART.getMessage());
 					info.setErrorMessage("");
 					m_log.info("endNodeByAgent " + entity.getId().toString());
 					try {

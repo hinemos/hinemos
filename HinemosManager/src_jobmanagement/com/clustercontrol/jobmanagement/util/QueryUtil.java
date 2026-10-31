@@ -843,6 +843,49 @@ public class QueryUtil {
 	}
 
 	/**
+	 * 事前生成されているジョブセッションを削除する
+	 * 注意:
+	 * 本メソッドは bulk delete のみを行い、1次/2次キャッシュの整合回復や
+	 * ジョブセッションIDのロック削除は行わない。
+	 * 呼び出し側でトランザクション callback 等により後処理を実施すること。
+	 * 
+	 * @param jobkickId 実行契機ID
+	 * @param status ステータス
+	 * @return ジョブセッション削除件数
+	 */
+	public static int deleteJobSessionListByJobkickIdAndStatus(String jobkickId, int status) {
+		try (JpaTransactionManager jtm = new JpaTransactionManager()) {
+			HinemosEntityManager em = jtm.getEntityManager();
+			return em.createNamedQuery("JobSessionEntity.deleteByJobkickIdAndStatus")
+					.setParameter("sessionGenerateJobkickId", jobkickId)
+					.setParameter("parentJobunitId", CreateJobSession.TOP_JOBUNIT_ID)
+					.setParameter("parentJobId", CreateJobSession.TOP_JOB_ID)
+					.setParameter("status", status)
+					.executeUpdate();
+		}
+	}
+
+	/**
+	 * 事前生成されているジョブセッションIDを取得する
+	 * 
+	 * @param jobkickId 実行契機ID
+	 * @param status ステータス
+	 * @return ジョブセッションID一覧
+	 */
+	public static List<String> getJobSessionIdListByJobkickIdAndStatus(String jobkickId, int status) {
+		try (JpaTransactionManager jtm = new JpaTransactionManager()) {
+			HinemosEntityManager em = jtm.getEntityManager();
+			return em.createNamedQuery("JobSessionEntity.findSessionIdByJobkickIdAndStatus",
+					String.class, ObjectPrivilegeMode.NONE)
+					.setParameter("sessionGenerateJobkickId", jobkickId)
+					.setParameter("parentJobunitId", CreateJobSession.TOP_JOBUNIT_ID)
+					.setParameter("parentJobId", CreateJobSession.TOP_JOB_ID)
+					.setParameter("status", status)
+					.getResultList();
+		}
+	}
+
+	/**
 	 * 事前生成されているジョブセッションを取得する
 	 * 
 	 * @param jobkickId 実行契機ID
@@ -1162,7 +1205,14 @@ public class QueryUtil {
 			&& jobKickEntity.getExpFlg()
 			&& jobKickEntity.getJobLinkJobkickExpInfoEntities() != null) {
 			for (JobLinkJobkickExpInfoEntity expEntity : jobKickEntity.getJobLinkJobkickExpInfoEntities()) {
-				expMap.put(expEntity.getId().getKey(), expEntity.getValue());
+				String key = expEntity.getId().getKey();
+				String value = expEntity.getValue();
+				if (value == null) {
+					m_log.debug("getJobLinkMessage() : job link expansion value is null. use empty string. "
+							+ "jobkickId=" + jobKickEntity.getJobkickId() + ", key=" + key);
+					value = "";
+				}
+				expMap.put(key, value);
 			}
 		}
 		return	getJobLinkMessage(
@@ -1240,7 +1290,14 @@ public class QueryUtil {
 			&& jobInfoEntity.getExpFlg()
 			&& jobInfoEntity.getJobLinkJobExpInfoEntities() != null) {
 			for (JobLinkJobExpInfoEntity expEntity : jobInfoEntity.getJobLinkJobExpInfoEntities()) {
-				expMap.put(expEntity.getId().getKey(), expEntity.getValue());
+				String key = expEntity.getId().getKey();
+				String value = expEntity.getValue();
+				if (value == null) {
+					m_log.debug("getJobLinkMessage() : job link expansion value is null. use empty string. "
+							+ "jobId=" + jobSessionJobEntity.getId().getJobId() + ", key=" + key);
+					value = "";
+				}
+				expMap.put(key, value);
 			}
 		}
 		return	getJobLinkMessage(

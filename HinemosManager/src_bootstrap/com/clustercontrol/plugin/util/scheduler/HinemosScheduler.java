@@ -29,7 +29,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
-import org.eclipse.persistence.exceptions.DatabaseException;
 
 import com.clustercontrol.bean.HinemosModuleConstant;
 import com.clustercontrol.commons.util.HinemosPropertyCommon;
@@ -521,16 +520,31 @@ public final class HinemosScheduler {
 										InternalIdCommon.SYS_SFC_SYS_026, pluginId,
 										args);
 							}
-							// 以下のケースは事前生成スケジュールが「日時」の場合のみ
-							// この場合、再スケジュールせず実行しない
-							if (fireTargetJob.getTrigger()
-									.getMisfireInstruction() == Trigger.MISFIRE_INSTRUCTION_IGNORE_MISFIRE_POLICY) {
-								if (m_log.isDebugEnabled()) {
-									m_log.debug("mainLoop() : Skip job=" + fireTargetJob.detail.getName());
-								}
-								removeFromJobs(fireTargetJob);
-								continue;
+						}
+						// IGNORE_MISFIRE_POLICY の場合、updateAfterMisfire() で nextFireTime が更新されないため、
+						// 再度キューに積まれる → misfire判定 の無限ループに陥ってしまう。
+						// 現在の実装上、以下の問題点がある。
+						// - 本来の意味では IGNORE_MISFIRE_POLICY はmisfireしても即時発火が正しいが、現在はそのケースの実装がされていない。
+						// - ジョブセッション事前生成（日時）の IGNORE_MISFIRE_POLICY 指定がmisfire時に何もしない意図の場合、変更が必要。（仕様未定）
+						// - SimpleTrigger が単発実行向けに実装されておらず、単発実行を実現するTriggerがない。
+						// 暫定対処として、ここでは再スケジュールせずに終了する。
+						if (fireTargetJob.getTrigger()
+								.getMisfireInstruction() == Trigger.MISFIRE_INSTRUCTION_IGNORE_MISFIRE_POLICY) {
+							m_log.info("mainLoop() : Skip job=" + fireTargetJob.detail.getName());
+							try {
+								retryDbmsSchedulerOperation(() -> {
+									SchedulerPlugin.removeCompletedJob(schedulerType,
+											fireTargetJob.getDetail().getName(),
+											fireTargetJob.getDetail().getGroup(),
+											fireTargetJob.getTrigger());
+									return null;
+								}, fireTargetJob, "DELETE");
+							} catch (Exception e) {
+								m_log.error("removeCompletedJob() : " + e.getClass().getSimpleName() + ", "
+										+ e.getMessage(), e);
+								throw new SchedulerException(e);
 							}
+							continue;
 						}
 
 					}
@@ -659,6 +673,45 @@ public final class HinemosScheduler {
 		if (key != null) {
 			jobs.remove(key);
 		}
+	}
+
+	/**
+	 * 指定された key のジョブが、指定された Trigger と同一の場合のみ jobs から削除する。
+	 * <p>
+	 * 発火処理中の古い JobWrapper が、同じ key で再登録された新しいジョブを削除しないために使用する。
+	 * </p>
+	 *
+	 * @param key 削除対象のジョブキー
+	 * @param trigger 削除対象として期待する Trigger
+	 * @return 削除した場合は true
+	 */
+	public boolean removeFromJobsIfSame(JobKey key, Trigger trigger) {
+		JobWrapper wrapper = jobs.get(key);
+		if (wrapper == null) {
+			return false;
+		}
+		// 同じ key でも別 Trigger に置き換わっている場合は、古い完了処理で新しい定義を消さない。
+		if (wrapper.getTrigger() != trigger) {
+			m_log.warn("removeFromJobsIfSame() : skip removing replaced job. key=" + key);
+			return false;
+		}
+		jobs.remove(key);
+		return true;
+	}
+
+	/**
+	 * 指定された key のジョブが、指定された Trigger と同一かを確認する。
+	 * <p>
+	 * DBMSスケジューラの完了削除前に、同じ key で再登録された新しいDB定義を古い発火処理で削除しないために使用する。
+	 * </p>
+	 *
+	 * @param key 確認対象のジョブキー
+	 * @param trigger 同一性を確認する Trigger
+	 * @return 同じ Trigger が jobs に登録されている場合は true
+	 */
+	public boolean containsSameTrigger(JobKey key, Trigger trigger) {
+		JobWrapper wrapper = jobs.get(key);
+		return wrapper != null && wrapper.getTrigger() == trigger;
 	}
 	
 	public void scheduleJob(JobDetail jobDetail, Trigger trigger) throws SchedulerException {
