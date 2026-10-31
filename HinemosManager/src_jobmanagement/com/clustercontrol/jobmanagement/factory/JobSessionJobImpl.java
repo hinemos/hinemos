@@ -1862,6 +1862,7 @@ public class JobSessionJobImpl {
 						flg, DelayNotifyConstant.STOP_AT_ONCE);
 				sessionJob.setDelayNotifyFlg(notifyFlg);
 				new OperateStopOfJob().stopJob(sessionId, jobunitId, jobId);
+				operation = true;
 			}else if(type == OperationConstant.TYPE_STOP_SUSPEND){
 				//停止[中断]
 				//遅延通知状態から操作済みフラグを取得
@@ -1873,6 +1874,7 @@ public class JobSessionJobImpl {
 							flg, DelayNotifyConstant.STOP_SUSPEND);
 					sessionJob.setDelayNotifyFlg(notifyFlg);
 					new OperateSuspendOfJob().suspendJob(sessionId, jobunitId, jobId);
+					operation = true;
 				}
 			}else if(type == OperationConstant.TYPE_STOP_SET_END_VALUE){
 				//停止[状態指定]
@@ -1881,6 +1883,7 @@ public class JobSessionJobImpl {
 						flg, DelayNotifyConstant.STOP_SET_END_VALUE);
 				sessionJob.setDelayNotifyFlg(notifyFlg);
 				new OperateStopOfJob().stopJob(sessionId, jobunitId, jobId);
+				operation = true;
 			}else if(type == OperationConstant.TYPE_STOP_SET_END_VALUE_FORCE){
 				//停止[状態指定](強制)
 				//遅延通知状態に操作済みフラグを設定
@@ -1888,8 +1891,8 @@ public class JobSessionJobImpl {
 						flg, DelayNotifyConstant.STOP_SET_END_VALUE_FORCE);
 				sessionJob.setDelayNotifyFlg(notifyFlg);
 				new OperateStopOfJob().stopJob(sessionId, jobunitId, jobId);
+				operation = true;
 			}
-			operation = true;
 		}
 		
 		//RPAシナリオジョブのスクリーンショット取得
@@ -2132,6 +2135,170 @@ public class JobSessionJobImpl {
 		}
 	}
 
+	private static void normalizeRetryWaitStatus(JobSessionJobEntity sessionJob) {
+		Integer retryWaitStatus = sessionJob.getRetryWaitStatus();
+
+		if (retryWaitStatus != null) {
+			switch (retryWaitStatus) {
+			case RetryWaitStatusConstant.NONE:
+			case RetryWaitStatusConstant.WAIT:
+			case RetryWaitStatusConstant.PARENT_WAIT:
+				return;
+			default:
+				break;
+			}
+		}
+		m_log.warn("normalizeRetryWaitStatus() : Unexpected retry wait status is normalized to NONE. sessionId="
+				+ sessionJob.getId().getSessionId() + ", jobunitId=" + sessionJob.getId().getJobunitId() + ", jobId="
+				+ sessionJob.getId().getJobId() + ", retryWaitStatus=" + retryWaitStatus);
+		// 予期しない状態の場合は NONE で正規化する
+		// 正常な状態では到達しない
+		sessionJob.setRetryWaitStatus(RetryWaitStatusConstant.NONE);
+	}
+
+	/**
+	 * 繰り返し実行の開始、またはリトライ待機中の定期チェックを行います。
+	 *
+	 * @param sessionJob セッションジョブ
+	 * @return true: リトライ処理中のため終了後処理を行わない、false: 通常の終了後処理を継続する
+	 * @throws JobInfoNotFound
+	 * @throws InvalidRole
+	 * @throws HinemosUnknown
+	 * @throws FacilityNotFound
+	 */
+	private boolean processRetryIfNeeded(JobSessionJobEntity sessionJob)
+			throws JobInfoNotFound, InvalidRole, HinemosUnknown, FacilityNotFound {
+		// ジョブの繰り返しが有効ではない場合は、繰り返しチェックの対象外
+		Boolean jobRetryFlg = sessionJob.getJobInfoEntity().getJobRetryFlg();
+		if (jobRetryFlg == null || !jobRetryFlg) {
+			return false;
+		}
+
+		// 繰り返し継続条件を満たしていない場合は、繰り返しチェックの対象外
+		if (!JobSessionJobUtil.checkRetryContinueCondition(sessionJob)) {
+			return false;
+		}
+
+		// セッションジョブが以下のいずれの状態でもない場合は、繰り返しチェックの対象外
+		// 1.実行状態が「終了」:
+		//     - 初回の繰り返しチェックを表す
+		//     - 即時繰り返し実行か、待機時間経過までリトライ待機に遷移する
+		// 2.リトライ待ち状態が「待機」:
+		//     - 繰り返し実行の待機状態を表す
+		//     - 待機継続か、待機時間経過により繰り返し実行に遷移する
+		boolean isEnded = sessionJob.getStatus() == StatusConstant.TYPE_END;
+		boolean isRetryWaiting = Integer.valueOf(RetryWaitStatusConstant.WAIT).equals(sessionJob.getRetryWaitStatus());
+		if (!isEnded && !isRetryWaiting) {
+			return false;
+		}
+
+		if (isEnded) {
+			// 過去の実装における古いステータスなど、予期しないリトライ待ち状態を正規化する
+			normalizeRetryWaitStatus(sessionJob);
+
+			// リトライ待ち状態が PARENT_WAIT かどうかを確認
+			if (Integer.valueOf(RetryWaitStatusConstant.PARENT_WAIT).equals(sessionJob.getRetryWaitStatus())) {
+				String message = "Retry owner has PARENT_WAIT status. sessionId=" + sessionJob.getId().getSessionId()
+						+ ", jobunitId=" + sessionJob.getId().getJobunitId() + ", jobId="
+						+ sessionJob.getId().getJobId();
+				m_log.warn("processRetryIfNeeded() : " + message);
+				// PARENT_WAIT は親ジョブネットのリトライ対象となる配下だけが持つ状態であり、
+				// 通常は「実行中」となるため、正常な状態ではここに到達しない。
+				throw new HinemosUnknown(message);
+			}
+		}
+
+		// 以降の処理に進むときは、次のいずれかの状態を前提とする
+		// 1.自身が RetryWaitStatusConstant.NONE : 繰り返しチェックの初回
+		// 2.自身が RetryWaitStatusConstant.WAIT : リトライ待機中
+		//     - 子は PARENT_WAIT（待機中） または NONE（繰り返し対象外）
+
+		// リセット前に繰り返しチェックの初回かどうかを保持
+		boolean retryStarting = Integer.valueOf(RetryWaitStatusConstant.NONE).equals(sessionJob.getRetryWaitStatus());
+		if (m_log.isDebugEnabled()) {
+			m_log.debug(
+					"processRetryIfNeeded() : Retry check conditions are satisfied; proceeding with retry processing."
+							+ " sessionId=" + sessionJob.getId().getSessionId() + ", jobunitId="
+							+ sessionJob.getId().getJobunitId() + ", jobId=" + sessionJob.getId().getJobId()
+							+ ", status=" + sessionJob.getStatus() + ", retryWaitStatus="
+							+ sessionJob.getRetryWaitStatus() + ", retryStarting=" + retryStarting + ", runCount="
+							+ sessionJob.getRunCount());
+		}
+
+		// 自身の配下の繰り返し対象となる子を再帰的にリセットし、待機状態に設定する
+		// この時、繰り返し対象外となる枝は、リトライ待ち状態を NONE に設定し、リセットも行わない
+		// この処理はジョブ定期実行により一定間隔で呼ばれるため、待機中は毎回リセットが行われる
+		if (!JobSessionJobUtil.resetRetryTargetJobStatusRecursive(sessionJob, true)) {
+			if (sessionJob.getStatus() == StatusConstant.TYPE_END) {
+				// 終了済みで対象がない場合は、対象外枝の終了情報を維持して通常の終了後処理へ進む
+				if (m_log.isDebugEnabled()) {
+					m_log.debug(
+							"processRetryIfNeeded() : No retry target was found; continuing with normal end processing."
+									+ " sessionId=" + sessionJob.getId().getSessionId() + ", jobunitId="
+									+ sessionJob.getId().getJobunitId() + ", jobId=" + sessionJob.getId().getJobId());
+				}
+				sessionJob.setRetryWaitStartTime(null);
+				return false;
+			}
+
+			// 正常な状態遷移では、繰り返し待機中の対象枝は必ず1件以上残る。
+			// 対象がない場合は状態不整合として扱い、終了状態を推測せずロールバックする。
+			String message = "Retry target disappeared while waiting. sessionId=" + sessionJob.getId().getSessionId()
+					+ ", jobunitId=" + sessionJob.getId().getJobunitId() + ", jobId=" + sessionJob.getId().getJobId()
+					+ ", status=" + sessionJob.getStatus() + ", retryWaitStatus=" + sessionJob.getRetryWaitStatus();
+			m_log.warn("processRetryIfNeeded() : " + message);
+			throw new HinemosUnknown(message);
+		}
+
+		// 初回のみリトライ待ち開始時間として、現在時刻を記録しておく
+		long currentTime = HinemosTime.currentTimeMillis();
+		if (retryStarting) {
+			sessionJob.setRetryWaitStartTime(currentTime);
+		}
+
+		// リトライ待ち開始時間
+		Long waitStartTime = sessionJob.getRetryWaitStartTime();
+		if (waitStartTime == null) {
+			String message = "Retry wait start time is null. sessionId=" + sessionJob.getId().getSessionId()
+					+ ", jobunitId=" + sessionJob.getId().getJobunitId() + ", jobId=" + sessionJob.getId().getJobId()
+					+ ", retryWaitStatus=" + sessionJob.getRetryWaitStatus();
+			m_log.warn("processRetryIfNeeded() : " + message);
+			// 正常な状態遷移では、nullになることはない。
+			throw new HinemosUnknown(message);
+		}
+
+		// リトライ待ち開始 から 待ち時間分経過していれば、ジョブを再実行する
+		// 待機時間 0 の場合は即時再実行する
+		long intervalMillis = 60L * 1000 * sessionJob.getJobInfoEntity().getJobRetryInterval();
+		long retryTime = waitStartTime.longValue() + intervalMillis;
+		if (retryTime <= currentTime) {
+			m_log.info("Retry job : sessionId=" + sessionJob.getId().getSessionId() + ", jobunitId="
+					+ sessionJob.getId().getJobunitId() + ", jobId=" + sessionJob.getId().getJobId() + ", runCount="
+					+ sessionJob.getRunCount());
+			// リトライ待機状態を再帰的に解除する
+			JobSessionJobUtil.setRetryJobStatusRecursive(sessionJob, RetryWaitStatusConstant.NONE);
+			sessionJob.setRetryWaitStartTime(null);
+			// 自身と配下のジョブを再実行する
+			changeToRunning(sessionJob);
+		} else {
+			if (m_log.isDebugEnabled()) {
+				m_log.debug("processRetryIfNeeded() : Retry wait continues." + " sessionId="
+						+ sessionJob.getId().getSessionId() + ", jobunitId=" + sessionJob.getId().getJobunitId()
+						+ ", jobId=" + sessionJob.getId().getJobId() + ", waitStartTime=" + waitStartTime
+						+ ", retryTime=" + retryTime + ", currentTime=" + currentTime + ", remainingMillis="
+						+ (retryTime - currentTime));
+			}
+			// 繰り返し対象外の枝を除き、再帰的に実行状態を「実行中」に変更する
+			// この時点では、リトライ待ち状態は「待機」に設定済みである
+			// 初回（waitStartTime == currentTime）はセッションノードにメッセージをセットする
+			Integer interval = sessionJob.getJobInfoEntity().getJobRetryInterval();
+			JobSessionJobUtil.toRetryTargetWaitingStatusRecursive(sessionJob, (waitStartTime == currentTime), interval);
+		}
+
+		// リトライ処理中のため、後続の終了後処理には進まない
+		return true;
+	}
+
 	/**
 	 * ジョブ終了時関連処理を行います。
 	 *
@@ -2207,41 +2374,7 @@ public class JobSessionJobImpl {
 			}
 
 			////////// 繰り返し実行を判定 //////////
-			Boolean jobRetryFlg = sessionJob.getJobInfoEntity().getJobRetryFlg();
-			if (jobRetryFlg != null && jobRetryFlg && JobSessionJobUtil.checkRetryContinueCondition(sessionJob)
-					&& (sessionJob.getStatus() == StatusConstant.TYPE_END
-					|| sessionJob.getRetryWaitStatus().equals(RetryWaitStatusConstant.WAIT))) {
-
-				// ジョブ定期実行により、一定間隔で以下待ちチェック処理を呼ばれる想定の実装としている
-
-				// 自身と配下を待機状態に戻して(すぐに実行中に遷移させるわけだが、既存コードを尊重してそのままとする)、
-				// 各種日時フラグをリセットする
-				JobSessionJobUtil.resetJobStatusRecursive(sessionJob, false);
-
-				// 初回のみリトライ待ち開始時間として、現在時刻を記録しておく
-				long currentTime = HinemosTime.currentTimeMillis();
-				if (sessionJob.getRetryWaitStatus().equals(RetryWaitStatusConstant.NONE)) {
-					JobSessionJobUtil.setRetryJobStatusRecursive(sessionJob, RetryWaitStatusConstant.WAIT);
-					sessionJob.setRetryWaitStartTime(currentTime);
-				}
-
-				// リトライ待ち開始 から 待ち時間分経過していれば、ジョブを再実行する
-				long waitStartTime = sessionJob.getRetryWaitStartTime();
-				long intervalMillis = 60L * 1000 * sessionJob.getJobInfoEntity().getJobRetryInterval();
-				if ((waitStartTime + intervalMillis) <= currentTime) {
-					// 自身を再実行する
-					m_log.info("Retry job : sessionId=" + sessionId + ", jobunitId=" + jobunitId + ", jobId=" + jobId
-							+ ", runCount=" + sessionJob.getRunCount());
-					JobSessionJobUtil.setRetryJobStatusRecursive(sessionJob, RetryWaitStatusConstant.NONE);
-					sessionJob.setRetryWaitStartTime(null);
-					changeToRunning(sessionJob);
-				} else {
-					// ジョブをリトライ待ち中の状態に変更
-					// 初回（waitStartTime == currentTime）はメッセージをセットする
-					Integer interval = sessionJob.getJobInfoEntity().getJobRetryInterval();
-					JobSessionJobUtil.toRetryWaitingStatusRecursive(sessionJob, (waitStartTime == currentTime), interval);
-				}
-
+			if (processRetryIfNeeded(sessionJob)) {
 				return;  // ここで終了し、後続ジョブを実行しない
 			}
 

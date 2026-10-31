@@ -82,6 +82,10 @@ public enum InternalIdCommon implements InternalIdAbstract {
 	SYS_SFC_SYS_017(PriorityConstant.TYPE_WARNING, HinemosModuleConstant.SYSYTEM_SELFCHECK,  MessageConstant.MESSAGE_SYS_017_SYS_SFC),
 	// Windows版マネージャではスワップアウト発生のセルフチェックを利用できません。
 	SYS_SFC_SYS_018(PriorityConstant.TYPE_WARNING, HinemosModuleConstant.SYSYTEM_SELFCHECK, MessageConstant.MESSAGE_SYS_018_SYS_SFC),
+	// セルフチェックで使用するSNMP関連のHinemosプロパティの設定値が不正です。{0}, {1}
+	SYS_SFC_SYS_032(PriorityConstant.TYPE_WARNING, HinemosModuleConstant.SYSYTEM_SELFCHECK, MessageConstant.MESSAGE_SYS_032_SYS_SFC),
+	// セルフチェックでのSNMPによるデータ取得に失敗しました。{0}, {1}
+	SYS_SFC_SYS_033(PriorityConstant.TYPE_WARNING, HinemosModuleConstant.SYSYTEM_SELFCHECK, MessageConstant.MESSAGE_SYS_033_SYS_SFC),
 	// データベース接続数が多く({0} > 閾値 {1})存在します。パフォーマンス低下の要因となるため、Hinemosマネージャの再起動を推奨します。
 	SYS_SFC_SYS_021(PriorityConstant.TYPE_WARNING, HinemosModuleConstant.SYSYTEM_SELFCHECK, MessageConstant.MESSAGE_SYS_021_SYS_SFC),
 	// 同時実行制御キュー({0})のサイズが警告閾値({1})を超えました。

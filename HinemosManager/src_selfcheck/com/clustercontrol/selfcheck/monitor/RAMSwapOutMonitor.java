@@ -23,8 +23,10 @@ import com.clustercontrol.poller.bean.PollerProtocolConstant;
 import com.clustercontrol.poller.impl.Snmp4jPollerImpl;
 import com.clustercontrol.poller.util.DataTable;
 import com.clustercontrol.poller.util.TableEntry;
+import com.clustercontrol.selfcheck.util.SelfCheckSnmpV3ConfigValidator;
 import com.clustercontrol.util.EnvUtil;
 import com.clustercontrol.util.HinemosTime;
+import com.clustercontrol.util.MessageConstant;
 import com.clustercontrol.util.apllog.AplLogger;
 
 /**
@@ -44,6 +46,13 @@ public class RAMSwapOutMonitor extends SelfCheckMonitorBase {
 	public String snmpCommunity;
 	public int snmpRetries;
 	public int snmpTimeout;
+	private String snmpSecurityLevel;
+	private String snmpUser;
+	private String snmpAuthPassword;
+	private String snmpPrivPassword;
+	private String snmpAuthProtocol;
+	private String snmpPrivProtocol;
+	private volatile boolean snmpPollingFailure;
 
 	public static final String SNMP_POLLING_IPADDRESS = "127.0.0.1";
 	public static final String POLLING_TARGET_OID  = ".1.3.6.1.4.1.2021.11.63";
@@ -108,6 +117,22 @@ public class RAMSwapOutMonitor extends SelfCheckMonitorBase {
 		this.snmpCommunity = HinemosPropertyCommon.selfcheck_snmp_community.getStringValue();
 		this.snmpRetries = HinemosPropertyCommon.selfcheck_snmp_retries.getIntegerValue();
 		this.snmpTimeout = HinemosPropertyCommon.selfcheck_snmp_timeout.getIntegerValue();
+		this.snmpSecurityLevel = HinemosPropertyCommon.selfcheck_snmp_security_level.getStringValue();
+		this.snmpUser = HinemosPropertyCommon.selfcheck_snmp_user.getStringValue();
+		this.snmpAuthPassword = HinemosPropertyCommon.selfcheck_snmp_auth_password.getStringValue();
+		this.snmpPrivPassword = HinemosPropertyCommon.selfcheck_snmp_priv_password.getStringValue();
+		this.snmpAuthProtocol = HinemosPropertyCommon.selfcheck_snmp_auth_protocol.getStringValue();
+		this.snmpPrivProtocol = HinemosPropertyCommon.selfcheck_snmp_priv_protocol.getStringValue();
+		String invalidPropertyName = SelfCheckSnmpV3ConfigValidator.getInvalidPropertyName(m_log, "swapout",
+				snmpVersion, snmpSecurityLevel, snmpUser, snmpAuthPassword, snmpPrivPassword, snmpAuthProtocol,
+				snmpPrivProtocol);
+		if (invalidPropertyName != null) {
+			String selfCheckTarget = MessageConstant.SELFCHECK_TYPE_SWAP_OUT.getMessage();
+			AplLogger.put(InternalIdCommon.SYS_SFC_SYS_032, new String[] { selfCheckTarget, invalidPropertyName },
+					"selfcheck SNMP property is invalid. target=" + selfCheckTarget + ", property="
+							+ invalidPropertyName);
+			return;
+		}
 
 		/** メイン処理 */
 		if (m_log.isDebugEnabled()) m_log.debug("monitoring swap-out.");
@@ -122,6 +147,13 @@ public class RAMSwapOutMonitor extends SelfCheckMonitorBase {
 
 		if (swapOutSize < 0) {
 			m_log.info("skipped monitoring swap-out.");
+			if (snmpPollingFailure) {
+				String selfCheckTarget = MessageConstant.SELFCHECK_TYPE_SWAP_OUT.getMessage();
+				String selfCheckPart = MessageConstant.SELFCHECK_PART_SWAP_OUT.getMessage();
+				AplLogger.put(InternalIdCommon.SYS_SFC_SYS_033, new String[] { selfCheckTarget, selfCheckPart },
+						"failed to collect selfcheck data by SNMP. target=" + selfCheckTarget + ", part="
+								+ selfCheckPart);
+			}
 			return;
 		} else if (swapOutSize == 0) {
 			m_log.debug("swap-out does not occurred.");
@@ -151,6 +183,7 @@ public class RAMSwapOutMonitor extends SelfCheckMonitorBase {
 	 * -1を返します。
 	 */
 	private long getSwapOut(){
+		snmpPollingFailure = false;
 		
 		Snmp4jPollerImpl poller = null;
 		DataTable dataTable = null;
@@ -180,12 +213,12 @@ public class RAMSwapOutMonitor extends SelfCheckMonitorBase {
 					snmpRetries,
 					snmpTimeout,
 					oidSet,
-					null,
-					null,
-					null,
-					null,
-					null,
-					null);
+					snmpSecurityLevel,
+					snmpUser,
+					snmpAuthPassword,
+					snmpPrivPassword,
+					snmpAuthProtocol,
+					snmpPrivProtocol);
 
 			entry = dataTable.getValue(getEntryKey(RAW_SWAP_OUT_OUT_OID));
 
@@ -210,6 +243,7 @@ public class RAMSwapOutMonitor extends SelfCheckMonitorBase {
 			previousMibValue = entry;
 
 		} catch (Exception e) {
+			snmpPollingFailure = true;
 			m_log.warn("failed to snmp polling.", e);
 		}
 

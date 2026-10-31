@@ -8,6 +8,7 @@
 
 package com.clustercontrol.hinemosagent.util;
 
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -19,7 +20,13 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.SocketException;
 import java.net.UnknownHostException;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.security.KeyStore;
+import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -30,9 +37,15 @@ import java.util.Map.Entry;
 import java.util.Set;
 import java.util.StringTokenizer;
 
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
+
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 
+import com.clustercontrol.agent.util.AgentDiscoveryProtocol;
 import com.clustercontrol.bean.DataRangeConstant;
 import com.clustercontrol.bean.HinemosModuleConstant;
 import com.clustercontrol.commons.util.AbstractCacheManager;
@@ -58,6 +71,7 @@ import com.clustercontrol.monitor.run.util.QueryUtil;
 import com.clustercontrol.notify.bean.OutputBasicInfo;
 import com.clustercontrol.notify.factory.AgentMessageLoggerTaskFactory;
 import com.clustercontrol.plugin.impl.AsyncWorkerPlugin;
+import com.clustercontrol.platform.HinemosPropertyDefault;
 import com.clustercontrol.repository.bean.AgentCommandConstant;
 import com.clustercontrol.repository.factory.FacilitySelector;
 import com.clustercontrol.repository.factory.NodeProperty;
@@ -72,6 +86,8 @@ import com.clustercontrol.xcloud.bean.CloudConstant;
 public class AgentConnectUtil {
 
 	private static Log m_log = LogFactory.getLog( AgentConnectUtil.class );
+	// 接続間でTLS設定を共用する。生成時にはキーストアを読み込まない。
+	private static final ManagerDiscoveryServer managerDiscoveryServer = new ManagerDiscoveryServer();
 
 	private static ILock _agentCacheLock;
 	private static ILock _agentTopicCacheLock;
@@ -739,60 +755,199 @@ public class AgentConnectUtil {
 			throw e;
 		}
 
-		Socket socket = null;
-		InputStream is = null;
 		int timeout = HinemosPropertyCommon.agent_connection_timeout.getIntegerValue();
 		try {
 			String sendDataStr = "managerIp=" + managerIpAddr + ",agentFacilityId=" + facilityId;
-			byte[] data = sendDataStr.getBytes();
-			byte[] msg = new byte[data.length];
+			boolean tlsEnabled = HinemosPropertyCommon.common_agent_discovery_tls_enabled.getBooleanValue();
 			agentIpAddr = NodeProperty.getProperty(facilityId)
 					.getAvailableIpAddress();
 			m_log.info("trying to establish connection to hinemos agent server at "
 					+ agentIpAddr + ":" + pingPort + ", facilityId: " + facilityId + ", timeout: " + timeout);
 
-			socket = new Socket();
-			socket.connect(new InetSocketAddress(agentIpAddr, pingPort), timeout);
-
-			m_log.info("established the connection to the hinemos agent server at "
-					+ agentIpAddr);
-
-			is = socket.getInputStream();
-			OutputStream out = socket.getOutputStream();
-			out.write(data);
-
-			m_log.info("sent the message： " + new String(data));
-
-			// エージェントからの返信を受信
-			int totalBytesRcvd = 0;
-			int bytesRcvd;
-
-			while (totalBytesRcvd < data.length) {
-				if ((bytesRcvd = is.read(msg, totalBytesRcvd, data.length
-						- totalBytesRcvd)) == -1) {
-					continue;
-				}
-				totalBytesRcvd += bytesRcvd;
+			byte[] msg;
+			if (tlsEnabled) {
+				msg = managerDiscoveryServer.sendManagerDiscoveryInfo(agentIpAddr, pingPort, timeout, sendDataStr);
+			} else {
+				msg = sendManagerDiscoveryInfoInPlainText(agentIpAddr, pingPort, timeout, sendDataStr);
 			}
-			m_log.info("received the message: " + new String(msg));
+
+			m_log.info("received the message: " + new String(msg, StandardCharsets.UTF_8));
 		} catch (Exception e) {
 			successFlag = false;
 			m_log.warn("facilityId: " + facilityId + ", " + e.getMessage());
 			m_log.debug("facilityId: " + facilityId + ", " + agentIpAddr + ":" + pingPort, e);
-		} finally {
+		}
+
+		return successFlag;
+	}
+
+	/** 平文方式の接続から送受信、ソケット解放までを行う。 */
+	private static byte[] sendManagerDiscoveryInfoInPlainText(String agentIpAddr, int pingPort,
+			int timeout, String sendDataStr) throws IOException {
+		try (Socket socket = new Socket()) {
+			socket.connect(new InetSocketAddress(agentIpAddr, pingPort), timeout);
+			m_log.info("established the connection to the hinemos agent server at " + agentIpAddr);
+			return exchangeDiscoveryInfoInPlainText(socket, sendDataStr);
+		}
+	}
+
+	private static byte[] exchangeDiscoveryInfoInPlainText(Socket socket, String sendDataStr)
+			throws IOException {
+		byte[] data = sendDataStr.getBytes(StandardCharsets.UTF_8);
+		OutputStream out = socket.getOutputStream();
+		out.write(data);
+		out.flush();
+		m_log.info("sent the message： " + sendDataStr);
+
+		byte[] response = new byte[data.length];
+		InputStream in = socket.getInputStream();
+		int totalBytesRcvd = 0;
+		while (totalBytesRcvd < data.length) {
+			int bytesRcvd = in.read(response, totalBytesRcvd, data.length - totalBytesRcvd);
+			if (bytesRcvd == -1) {
+				throw new IOException("Connection closed before receiving the discovery response.");
+			}
+			totalBytesRcvd += bytesRcvd;
+		}
+		return response;
+	}
+
+	/**
+	 * 自動登録TLSの前提確認、サーバー認証情報の保持、TLS確立および情報交換を担当する。
+	 * TLS方式のソケットの生成から解放までを管理する。接続先の決定、方式の選択、失敗の通知は呼び出し元で行う。
+	 */
+	private static class ManagerDiscoveryServer {
+		private volatile SSLSocketFactory discoveryTlsSocketFactory;
+
+		public ManagerDiscoveryServer() {
+		}
+
+		/**
+		 * HTTPS設定を確認してからAgentへ接続し、TLS上で自動登録情報を交換する。
+		 * 成功・失敗のいずれでもソケットを閉じ、失敗は呼び出し元へ伝播する。
+		 */
+		public byte[] sendManagerDiscoveryInfo(String agentIpAddr, int pingPort,
+				int timeout, String sendDataStr) throws IOException {
+			// TLS設定を生成済みでも、自動登録後のREST通信の前提は毎回確認する。
+			validateDiscoveryRestAddress(HinemosPropertyCommon.rest_agent_address.getStringValue());
+			try (Socket socket = new Socket()) {
+				socket.connect(new InetSocketAddress(agentIpAddr, pingPort), timeout);
+				m_log.info("established the connection to the hinemos agent server at " + agentIpAddr);
+				// 同じTCP接続上でManagerをTLSサーバーとして動作させる。
+				try (Socket tlsSocket = startDiscoveryTlsAsServer(socket, agentIpAddr, pingPort)) {
+					return exchangeDiscoveryInfoWithTls(tlsSocket, sendDataStr);
+				}
+			}
+		}
+
+		/**
+		 * 自動登録TLSの前提となるエージェント向けHTTPS待受の設定を確認する。
+		 * 待受の稼働状態は確認しない。設定不備は呼び出し元で自動登録失敗として扱う。
+		 */
+		private void validateDiscoveryRestAddress(String address) throws IOException {
 			try {
-				if (is != null) {
-					is.close();
+				URL url = new URL(address);
+				if ("https".equalsIgnoreCase(url.getProtocol()) && !url.getHost().isEmpty()) {
+					return;
 				}
-				if (socket != null) {
-					socket.close();
+			} catch (java.net.MalformedURLException e) {
+				throw new IOException(
+						"rest.agent.address must be a valid HTTPS URL when common.agent.discovery.tls.enabled is true.", e);
+			}
+			throw new IOException(
+					"rest.agent.address must be a valid HTTPS URL when common.agent.discovery.tls.enabled is true.");
+		}
+
+		/** TLS確立済みの接続で自動登録情報を送り、受信確認の返信が送信内容と一致することを確認する。 */
+		private byte[] exchangeDiscoveryInfoWithTls(Socket socket, String sendDataStr)
+				throws IOException {
+			byte[] data = sendDataStr.getBytes(StandardCharsets.UTF_8);
+			AgentDiscoveryProtocol.writeMessage(socket.getOutputStream(), data);
+			m_log.info("sent the message： " + new String(data, StandardCharsets.UTF_8));
+
+			byte[] response = AgentDiscoveryProtocol.readMessage(socket.getInputStream());
+			if (!Arrays.equals(data, response)) {
+				throw new IOException("The discovery response did not match the sent message.");
+			}
+			return response;
+		}
+
+		/**
+		 * 接続済みTCPソケットをTLSサーバーとしてラップし、ハンドシェイクを完了する。
+		 * 戻り値のソケットは呼び出し元が閉じる。TLS確立に失敗した場合は平文へ戻さない。
+		 */
+		private Socket startDiscoveryTlsAsServer(Socket socket, String agentIpAddr, int pingPort)
+				throws IOException {
+			SSLSocketFactory socketFactory = getDiscoveryTlsSocketFactory();
+			socket.setSoTimeout(AgentDiscoveryProtocol.TLS_SOCKET_TIMEOUT);
+			// 識別子を送り、TLS有効のAgentにはClientHello、従来の平文方式のAgentには折り返し応答を期待する。
+			// 応答は後続のstartHandshake()で受け取る。平文の折り返しはTLSメッセージではないため、
+			// タイムアウトを待たずに方式不一致で失敗できる。識別子を送らないと、ManagerはClientHelloを、
+			// 平文方式のAgentはManagerからのデータを待つため、双方が受信待ちになる。
+			AgentDiscoveryProtocol.writeTlsPreamble(socket.getOutputStream());
+
+			Socket layeredSocket = socketFactory.createSocket(socket, agentIpAddr, pingPort, true);
+			if (!(layeredSocket instanceof SSLSocket)) {
+				IOException exception = new IOException(
+						"The discovery TLS socket factory did not create an SSLSocket.");
+				try {
+					layeredSocket.close();
+				} catch (IOException closeException) {
+					exception.addSuppressed(closeException);
 				}
+				throw exception;
+			}
+			SSLSocket sslSocket = (SSLSocket) layeredSocket;
+			try {
+				sslSocket.setUseClientMode(false);
+				sslSocket.startHandshake();
+				return sslSocket;
 			} catch (IOException e) {
+				try {
+					sslSocket.close();
+				} catch (IOException closeException) {
+					e.addSuppressed(closeException);
+				}
 				throw e;
 			}
 		}
 
-		return successFlag;
+		// 初回のTLS通信時にキーストアを読み込み、以降の通信では生成済みの設定を共用する。
+		// HTTPS待受の前提チェックは、このキャッシュとは別にTCP接続前に毎回実施する。
+		private SSLSocketFactory getDiscoveryTlsSocketFactory() throws IOException {
+			SSLSocketFactory socketFactory = discoveryTlsSocketFactory;
+			if (socketFactory != null) {
+				return socketFactory;
+			}
+
+			synchronized (this) {
+				if (discoveryTlsSocketFactory != null) {
+					return discoveryTlsSocketFactory;
+				}
+
+				String protocol = HinemosPropertyCommon.ws_https_protocol.getStringValue();
+				String keystorePath = HinemosPropertyDefault.ws_https_keystore_path.getStringValue();
+				String keystorePassword = HinemosPropertyCommon.ws_https_keystore_password.getStringValue();
+				String keystoreType = HinemosPropertyCommon.ws_https_keystore_type.getStringValue();
+				try {
+					KeyStore keyStore = KeyStore.getInstance(keystoreType);
+					try (InputStream in = new FileInputStream(keystorePath)) {
+						keyStore.load(in, keystorePassword.toCharArray());
+					}
+					KeyManagerFactory keyManagerFactory = KeyManagerFactory
+							.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+					keyManagerFactory.init(keyStore, keystorePassword.toCharArray());
+					SSLContext sslContext = SSLContext.getInstance(protocol);
+					sslContext.init(keyManagerFactory.getKeyManagers(), null, new SecureRandom());
+					discoveryTlsSocketFactory = sslContext.getSocketFactory();
+					m_log.info("Initialized TLS for agent discovery. protocol=" + protocol
+							+ ", keystore=" + keystorePath + ", type=" + keystoreType);
+					return discoveryTlsSocketFactory;
+				} catch (GeneralSecurityException e) {
+					throw new IOException("Failed to initialize TLS for agent discovery.", e);
+				}
+			}
+		}
 	}
 
 	/**

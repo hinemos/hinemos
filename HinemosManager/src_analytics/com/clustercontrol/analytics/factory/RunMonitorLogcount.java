@@ -136,10 +136,10 @@ public class RunMonitorLogcount extends RunMonitorNumericValueType {
 		Long lastMonitorTime = to - interval;	//前回の監視実行時刻
 		Long from = to - interval * 2;	//前々回の監視実行時刻
 		
-		SimpleDateFormat sdf = new SimpleDateFormat("yyyy/MM/dd HH:mm:ss", Locale.US);
+		SimpleDateFormat sdf = new SimpleDateFormat("yyyy/MM/dd HH:mm:ss.SSS", Locale.US);
 		sdf.setTimeZone(HinemosTime.getTimeZone());
 		String collectPeriod = MessageConstant.COLLECTION_DATETIME.getMessage(new String[]{
-				sdf.format(new Date(lastMonitorTime)) + " - " + sdf.format(new Date(to))});
+				sdf.format(new Date(lastMonitorTime + 1)) + " - " + sdf.format(new Date(to)) });
 		
 		//値取得
 		StringQueryResult stringQueryResult = summaryLogcount(m_monitor, facilityId, from, to, true);
@@ -371,7 +371,7 @@ public class RunMonitorLogcount extends RunMonitorNumericValueType {
 						.filter(time -> time <= collectTime)
 						.collect(Collectors.toList())
 						.size();
-				String countPeriod = sdf.format(new Date(collectTime - interval)) + " - " + sdf.format(new Date(collectTime));
+				String countPeriod = sdf.format(new Date(collectTime - interval + 1)) + " - " + sdf.format(new Date(collectTime));
 				//集計期間と件数をMapに追加
 				countList.add(new AbstractMap.SimpleEntry<String, Double>(countPeriod, count));
 

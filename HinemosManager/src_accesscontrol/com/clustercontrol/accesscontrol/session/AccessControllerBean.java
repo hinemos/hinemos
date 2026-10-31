@@ -10,8 +10,11 @@ package com.clustercontrol.accesscontrol.session;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
@@ -34,6 +37,7 @@ import com.clustercontrol.accesscontrol.model.ObjectPrivilegeInfo;
 import com.clustercontrol.accesscontrol.model.RoleInfo;
 import com.clustercontrol.accesscontrol.model.SystemPrivilegeInfo;
 import com.clustercontrol.accesscontrol.model.UserInfo;
+import com.clustercontrol.accesscontrol.util.AccessTrustBoundaryValidator;
 import com.clustercontrol.accesscontrol.util.ObjectPrivilegeUtil;
 import com.clustercontrol.accesscontrol.util.ObjectPrivilegeValidator;
 import com.clustercontrol.accesscontrol.util.OptionManager;
@@ -316,7 +320,7 @@ public class AccessControllerBean {
 	 *
 	 * @see com.clustercontrol.accesscontrol.factory.LoginUserModifier#modifyUser(Property, String)
 	 */
-	public void modifyUserInfo(UserInfo info) throws HinemosUnknown, UserNotFound, UnEditableUser, InvalidSetting {
+	public void modifyUserInfo(UserInfo info) throws HinemosUnknown, UserNotFound, UnEditableUser, InvalidSetting, InvalidRole {
 		modifyUserInfo(info, false);
 	}
 
@@ -334,7 +338,7 @@ public class AccessControllerBean {
 	 *
 	 * @see com.clustercontrol.accesscontrol.factory.LoginUserModifier#modifyUser(Property, String)
 	 */
-	public UserInfo modifyUserInfo(UserInfo info, boolean withHashedPassword) throws HinemosUnknown, UserNotFound, UnEditableUser, InvalidSetting {
+	public UserInfo modifyUserInfo(UserInfo info, boolean withHashedPassword) throws HinemosUnknown, UserNotFound, UnEditableUser, InvalidSetting, InvalidRole {
 		m_log.info("user=" + HinemosSessionContext.instance().getProperty(HinemosSessionContext.LOGIN_USER_ID));
 		UserInfo ret = null;
 		JpaTransactionManager jtm = null;
@@ -343,6 +347,10 @@ public class AccessControllerBean {
 		try {
 			jtm = new JpaTransactionManager();
 			jtm.begin();
+			String loginUserId = (String)HinemosSessionContext.instance()
+					.getProperty(HinemosSessionContext.LOGIN_USER_ID);
+			AccessTrustBoundaryValidator.validateTrustBoundary(
+					QueryUtil.getUserPK(loginUserId), QueryUtil.getUserPK(info.getUserId()));
 
 			//入力チェック
 			UserValidator.validateUserInfo(info);
@@ -353,7 +361,7 @@ public class AccessControllerBean {
 			jtm.commit();
 			
 			ret = LoginUserSelector.getUserInfo(info.getUserId());
-		} catch (UserNotFound | UnEditableUser | InvalidSetting | HinemosUnknown e) {
+		} catch (UserNotFound | UnEditableUser | InvalidSetting | InvalidRole | HinemosUnknown e) {
 			if (jtm != null){
 				jtm.rollback();
 			}
@@ -383,7 +391,7 @@ public class AccessControllerBean {
 	 *
 	 * @see com.clustercontrol.accesscontrol.factory.LoginUserModifier#deleteUser(String, String)
 	 */
-	public List<UserInfo> deleteUserInfo(List<String> userIdList) throws HinemosUnknown, UserNotFound, UsedUser, UnEditableUser {
+	public List<UserInfo> deleteUserInfo(List<String> userIdList) throws HinemosUnknown, UserNotFound, UsedUser, UnEditableUser, InvalidRole {
 		List<UserInfo> ret = new ArrayList<>();
 		JpaTransactionManager jtm = null;
 
@@ -391,10 +399,14 @@ public class AccessControllerBean {
 		try {
 			jtm = new JpaTransactionManager();
 			jtm.begin();
+			String loginUserId = (String)HinemosSessionContext.instance()
+					.getProperty(HinemosSessionContext.LOGIN_USER_ID);
+			UserInfo operator = QueryUtil.getUserPK(loginUserId);
 			
 			JobControllerBean jcb = new JobControllerBean();
 			
 			for(String userId : userIdList) {
+				AccessTrustBoundaryValidator.validateTrustBoundary(operator, QueryUtil.getUserPK(userId));
 				List<JobMstEntity> approvalJobMstList = jcb.getJobMstFindByApprovalReqUserId(userId);
 
 				m_log.debug("Check ApprovalJobMst: userId: " + userId + 
@@ -417,7 +429,7 @@ public class AccessControllerBean {
 			jtm.addCallback(new UserRoleCacheRefreshCallback());
 
 			jtm.commit();
-		} catch (UserNotFound | UnEditableUser | UsedUser | HinemosUnknown e) {
+		} catch (UserNotFound | UnEditableUser | UsedUser | InvalidRole | HinemosUnknown e) {
 			if (jtm != null){
 				jtm.rollback();
 			}
@@ -445,7 +457,7 @@ public class AccessControllerBean {
 	 * @throws UserNotFound
 	 *
 	 */
-	public UserInfo changeOwnPassword(String password) throws HinemosUnknown, UserNotFound {
+	public UserInfo changeOwnPassword(String password) throws HinemosUnknown, UserNotFound, InvalidRole {
 		UserInfo ret = null;
 		m_log.debug("changeOwnPassword() password = " + password);
 
@@ -456,13 +468,15 @@ public class AccessControllerBean {
 		try {
 			jtm = new JpaTransactionManager();
 			jtm.begin();
+			UserInfo operator = QueryUtil.getUserPK(loginUser);
+			AccessTrustBoundaryValidator.validateTrustBoundary(operator, operator);
 
 			LoginUserModifier.modifyUserPassword(loginUser, password, loginUser);
 
 			jtm.commit();
 			
 			ret = LoginUserSelector.getUserInfo(loginUser);
-		} catch (UserNotFound | HinemosUnknown e) {
+		} catch (UserNotFound | InvalidRole | HinemosUnknown e) {
 			if (jtm != null) {
 				jtm.rollback();
 			}
@@ -491,7 +505,7 @@ public class AccessControllerBean {
 	 *
 	 * @see com.clustercontrol.accesscontrol.factory.LoginUserModifier#modifyUserPassword(String, String)
 	 */
-	public UserInfo changePassword(String userId, String password) throws HinemosUnknown, UserNotFound {
+	public UserInfo changePassword(String userId, String password) throws HinemosUnknown, UserNotFound, InvalidRole {
 		UserInfo ret = null;
 		JpaTransactionManager jtm = null;
 
@@ -499,13 +513,17 @@ public class AccessControllerBean {
 		try{
 			jtm = new JpaTransactionManager();
 			jtm.begin();
+			String loginUserId = (String)HinemosSessionContext.instance()
+					.getProperty(HinemosSessionContext.LOGIN_USER_ID);
+			AccessTrustBoundaryValidator.validateTrustBoundary(
+					QueryUtil.getUserPK(loginUserId), QueryUtil.getUserPK(userId));
 
 			LoginUserModifier.modifyUserPassword(userId, password, (String)HinemosSessionContext.instance().getProperty(HinemosSessionContext.LOGIN_USER_ID));
 
 			jtm.commit();
 			
 			ret = LoginUserSelector.getUserInfo(userId);
-		} catch (UserNotFound | HinemosUnknown e){
+		} catch (UserNotFound | InvalidRole | HinemosUnknown e){
 			if (jtm != null) {
 				jtm.rollback();
 			}
@@ -1205,7 +1223,7 @@ public class AccessControllerBean {
 	 * @throws HinemosUnknown
 	 */
 	public RoleInfo assignUserRole(String roleId, String[] userIds)
-			throws UnEditableRole, HinemosUnknown {
+			throws UnEditableRole, InvalidRole, HinemosUnknown {
 		RoleInfo ret = null;
 		JpaTransactionManager jtm = null;
 
@@ -1213,6 +1231,31 @@ public class AccessControllerBean {
 			// トランザクション開始
 			jtm = new JpaTransactionManager();
 			jtm.begin();
+			String loginUserId = (String)HinemosSessionContext.instance()
+					.getProperty(HinemosSessionContext.LOGIN_USER_ID);
+			UserInfo operator = QueryUtil.getUserPK(loginUserId);
+			RoleInfo targetRole = QueryUtil.getRolePK(roleId);
+			AccessTrustBoundaryValidator.validateTrustBoundary(operator, targetRole);
+
+			Set<String> beforeUserIds = new HashSet<>();
+			if (targetRole.getUserInfoList() != null) {
+				for (UserInfo userInfo : targetRole.getUserInfoList()) {
+					beforeUserIds.add(userInfo.getUserId());
+				}
+			}
+			Set<String> afterUserIds = new HashSet<>();
+			if (userIds != null) {
+				Collections.addAll(afterUserIds, userIds);
+			}
+			Set<String> changedUserIds = new HashSet<>(beforeUserIds);
+			changedUserIds.removeAll(afterUserIds);
+			Set<String> addedUserIds = new HashSet<>(afterUserIds);
+			addedUserIds.removeAll(beforeUserIds);
+			changedUserIds.addAll(addedUserIds);
+			for (String changedUserId : changedUserIds) {
+				AccessTrustBoundaryValidator.validateTrustBoundary(
+						operator, QueryUtil.getUserPK(changedUserId));
+			}
 
 			/** メイン処理 */
 			RoleModifier.assignUserToRole(roleId, userIds);
@@ -1224,7 +1267,7 @@ public class AccessControllerBean {
 			jtm.commit();
 			
 			ret = RoleSelector.getRoleInfo(roleId);
-		} catch (UnEditableRole | HinemosUnknown e) {
+		} catch (UnEditableRole | InvalidRole | HinemosUnknown e) {
 			if (jtm != null) {
 				jtm.rollback();
 			}
@@ -1537,4 +1580,3 @@ public class AccessControllerBean {
 		}
 	}
 }
-

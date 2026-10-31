@@ -808,6 +808,9 @@ public class CreateHulftJob {
 			jobInfoEntity.setMessageRetry(fileInfo.getMessage_retry());
 			jobInfoEntity.setCommandRetry(fileInfo.getCommand_retry());
 			jobInfoEntity.setCommandRetryFlg(false);
+			//0 以外の戻り値はすべて異常と判定させるため正常判定と重複する範囲を警告の判定範囲とする。
+			jobInfoEntity.setWarnEndValueFrom(0);
+			jobInfoEntity.setWarnEndValueTo(0);
 
 			//通知メッセージを作成
 			JobUtil.copyJobNoticeProperties(jobInfoEntity, fileInfo.job_id);

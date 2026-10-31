@@ -24,6 +24,7 @@ import org.apache.commons.logging.LogFactory;
 import com.clustercontrol.accesscontrol.bean.PrivilegeConstant.ObjectPrivilegeMode;
 import com.clustercontrol.accesscontrol.model.RoleInfo;
 import com.clustercontrol.accesscontrol.session.AccessControllerBean;
+import com.clustercontrol.bean.EndStatusConstant;
 import com.clustercontrol.bean.FunctionPrefixEnum;
 import com.clustercontrol.bean.HinemosModuleConstant;
 import com.clustercontrol.bean.StatusConstant;
@@ -122,6 +123,11 @@ public class CreateJobSession {
 	/** ツリートップのID */
 	public static final String TOP_JOBUNIT_ID = "_ROOT_";
 	public static final String TOP_JOB_ID = "TOP";
+	
+	/** 参照ジョブネット配下で置換する変数 */
+	private static final String REGEX_JOB_PARAM_WITH_JOBID = "#\\[(END_NUM|FDIRECTORY|FCISSTART):([^:\\]]*)\\]";
+	private static final String REGEX_JOB_PARAM_WITH_JOBID_AND_FACILITY = "#\\[(RETURN|FFILENAME|FCHECKCOND|FTIMESTAMP|FILESIZE):([^:]*):([^:\\]]*)\\]";
+
 
 	/**
 	 * JobMstEntity について、子を取得するためのキャッシュ。
@@ -659,12 +665,15 @@ public class CreateJobSession {
 
 				//ジョブ連携送信ジョブ情報を設定
 				if(job.getJobType() == JobConstant.TYPE_JOBLINKSENDJOB){
-					jobInfoEntity.setMessageRetry(job.getMessageRetry());
-					jobInfoEntity.setMessageRetryEndFlg(job.getMessageRetryEndFlg());
-					jobInfoEntity.setMessageRetryEndValue(job.getMessageRetryEndValue());
-					jobInfoEntity.setCommandRetryFlg(job.getCommandRetryFlg());
-					jobInfoEntity.setCommandRetry(job.getCommandRetry());
-					jobInfoEntity.setCommandRetryEndStatus(job.getCalendarEndStatus());
+					// ノード実行の共通処理で参照するリトライ設定を、リトライなしの初期値で設定する
+					// エージェント接続リトライ設定
+					jobInfoEntity.setMessageRetry(0);
+					jobInfoEntity.setMessageRetryEndFlg(false);
+					jobInfoEntity.setMessageRetryEndValue(-1);
+					// コマンド実行リトライ設定
+					jobInfoEntity.setCommandRetryFlg(false);
+					jobInfoEntity.setCommandRetry(10);
+					jobInfoEntity.setCommandRetryEndStatus(EndStatusConstant.TYPE_NORMAL);
 					jobInfoEntity.setRetryFlg(job.getRetryFlg());
 					jobInfoEntity.setRetryCount(job.getRetryCount());
 					jobInfoEntity.setFailureOperation(job.getFailureOperation());
@@ -713,6 +722,11 @@ public class CreateJobSession {
 							// 重複チェック
 							jtm.checkEntityExists(JobLinkJobExpInfoEntity.class, jobLinkJobExpInfoEntity.getId());
 							String expValue = jobLinkJobExpMstEntity.getValue();
+							if (expValue == null) {
+								m_log.debug("createJobSessionJob() : job link expansion value is null. use empty string. " +
+										"jobId=" + job.getId().getJobId() + ", key=" + jobLinkJobExpMstEntity.getId().getKey());
+								expValue = "";
+							}
 							/**
 							 * jobIdMapにリネーム情報がある場合、上位が参照ジョブネットであるため
 							 * messageのジョブIDのところをリネームする
@@ -732,12 +746,15 @@ public class CreateJobSession {
 				if(job.getJobType() == JobConstant.TYPE_JOBLINKRCVJOB){
 					jobInfoEntity.setProcessMode(job.getProcessMode());
 					jobInfoEntity.setFacilityId(job.getFacilityId());
-					jobInfoEntity.setMessageRetry(job.getMessageRetry());
-					jobInfoEntity.setMessageRetryEndFlg(job.getMessageRetryEndFlg());
-					jobInfoEntity.setMessageRetryEndValue(job.getMessageRetryEndValue());
-					jobInfoEntity.setCommandRetryFlg(job.getCommandRetryFlg());
-					jobInfoEntity.setCommandRetry(job.getCommandRetry());
-					jobInfoEntity.setCommandRetryEndStatus(job.getCommandRetryEndStatus());
+					// ノード実行の共通処理で参照するリトライ設定を、リトライなしの初期値で設定する
+					// エージェント接続リトライ設定
+					jobInfoEntity.setMessageRetry(0);
+					jobInfoEntity.setMessageRetryEndFlg(false);
+					jobInfoEntity.setMessageRetryEndValue(-1);
+					// コマンド実行リトライ設定
+					jobInfoEntity.setCommandRetryFlg(false);
+					jobInfoEntity.setCommandRetry(10);
+					jobInfoEntity.setCommandRetryEndStatus(EndStatusConstant.TYPE_NORMAL);
 					jobInfoEntity.setMonitorInfoEndValue(job.getMonitorInfoEndValue());
 					jobInfoEntity.setMonitorWarnEndValue(job.getMonitorWarnEndValue());
 					jobInfoEntity.setMonitorCriticalEndValue(job.getMonitorCriticalEndValue());
@@ -773,7 +790,13 @@ public class CreateJobSession {
 								= new JobLinkJobExpInfoEntity(jobInfoEntity, jobLinkJobExpMstEntity.getId().getKey());
 							// 重複チェック
 							jtm.checkEntityExists(JobLinkJobExpInfoEntity.class, jobLinkJobExpInfoEntity.getId());
-							jobLinkJobExpInfoEntity.setValue(jobLinkJobExpMstEntity.getValue());
+							String value = jobLinkJobExpMstEntity.getValue();
+							if (value == null) {
+								m_log.debug("createJobSessionJob() : job link expansion value is null. use empty string. " +
+										"jobId=" + job.getId().getJobId() + ", key=" + jobLinkJobExpMstEntity.getId().getKey());
+								value = "";
+							}
+							jobLinkJobExpInfoEntity.setValue(value);
 							// 登録
 							em.persist(jobLinkJobExpInfoEntity);
 							jobLinkJobExpInfoEntity.relateToJobInfoEntity(jobInfoEntity);
@@ -1350,6 +1373,10 @@ public class CreateJobSession {
 						mailTitle = renameJobIdInVariable(mailTitle, jobIdMap);
 						mailBody = renameJobIdInVariable(mailBody, jobIdMap);
 					}
+					//Entityに登録
+					jobInfoEntity.setApprovalReqSentence(reqSentence); // 承認依頼文
+					jobInfoEntity.setApprovalReqMailTitle(mailTitle); // 承認依頼メール件名
+					jobInfoEntity.setApprovalReqMailBody(mailBody); // 承認依頼メール本文
 				}
 
 				// ジョブ連携待機ジョブにおけるJobSessionNodeEntityを制定
@@ -1789,29 +1816,69 @@ public class CreateJobSession {
 	 * @param jobIdMap
 	 * @return
 	 */
-	private static String renameJobIdInVariable (String source, HashMap<String, String> jobIdMap) {
-		Pattern pattern = Pattern.compile(ParameterUtil.REGEX_RETURN);
-		String toReplace = source;
-		Matcher matcher = pattern.matcher(toReplace);
-		if (matcher.find()) { //REGEX_RETURNのパターンが見つかった
-			String jobId = matcher.group(1);
-			String rJobId = jobIdMap.get(jobId);
-			if (rJobId != null){ //参照元ジョブネット配下のジョブが設定されていない
-				source = source.replace(jobId, rJobId);
-				m_log.debug("renameJobIdInVariable(): JobID changed in the variable: " + jobId + " to " + rJobId);
-			}
+	private static String renameJobIdInVariable(String source, HashMap<String, String> jobIdMap) {
+		if (source == null || source.isEmpty() || jobIdMap == null || jobIdMap.isEmpty()) {
+			return source;
 		}
-		pattern = Pattern.compile(ParameterUtil.REGEX_END_NUM);
-		toReplace = source;
-		matcher = pattern.matcher(toReplace);
-		if (matcher.find()) { //REGEX_END_NUMのパターンが見つかった
-			String jobId = matcher.group(1);
-			String rJobId = jobIdMap.get(jobId);
-			if (rJobId != null){ //参照元ジョブネット配下のジョブが設定されていない
-				source = source.replace(jobId, rJobId);
-				m_log.debug("renameJobIdInVariable(): JobID changed in the variable: " + jobId + " to " + rJobId);
-			}
-		}
+
+		source = replaceJobIdVariable(source, jobIdMap);
+		source = replaceJobIdAndFacilityVariable(source, jobIdMap);
+
 		return source;
+	}
+
+	/**
+	 * 参照ジョブネット配下の#[変数名:jobId]形式の変数のjoobIdをリネームする
+	 * @param source
+	 * @param jobIdMap
+	 * @return
+	 */
+	private static String replaceJobIdVariable(String source, HashMap<String, String> jobIdMap) {
+		Pattern pattern = Pattern.compile(REGEX_JOB_PARAM_WITH_JOBID);
+		Matcher matcher = pattern.matcher(source);
+		StringBuffer sb = new StringBuffer();
+
+		while (matcher.find()) {
+			String paramName = matcher.group(1);
+			String oldJobId = matcher.group(2);
+			String newJobId = jobIdMap.get(oldJobId);
+
+			if (newJobId != null) {
+				String replacement = "#[" + paramName + ":" + newJobId + "]";
+				matcher.appendReplacement(sb, Matcher.quoteReplacement(replacement));
+			} else {
+				matcher.appendReplacement(sb, Matcher.quoteReplacement(matcher.group(0)));
+			}
+		}
+		matcher.appendTail(sb);
+		return sb.toString();
+	}
+
+	/**
+	 * 参照ジョブネット配下の#[変数名:jobId:facilityId]形式の変数のjoobIdをリネームする
+	 * @param source
+	 * @param jobIdMap
+	 * @return
+	 */
+	private static String replaceJobIdAndFacilityVariable(String source, HashMap<String, String> jobIdMap) {
+		Pattern pattern = Pattern.compile(REGEX_JOB_PARAM_WITH_JOBID_AND_FACILITY);
+		Matcher matcher = pattern.matcher(source);
+		StringBuffer sb = new StringBuffer();
+
+		while (matcher.find()) {
+			String paramName = matcher.group(1);
+			String oldJobId = matcher.group(2);
+			String facilityId = matcher.group(3);
+			String newJobId = jobIdMap.get(oldJobId);
+
+			if (newJobId != null) {
+				String replacement = "#[" + paramName + ":" + newJobId + ":" + facilityId + "]";
+				matcher.appendReplacement(sb, Matcher.quoteReplacement(replacement));
+			} else {
+				matcher.appendReplacement(sb, Matcher.quoteReplacement(matcher.group(0)));
+			}
+		}
+		matcher.appendTail(sb);
+		return sb.toString();
 	}
 }

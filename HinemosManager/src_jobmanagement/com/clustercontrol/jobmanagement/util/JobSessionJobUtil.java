@@ -18,12 +18,15 @@ import com.clustercontrol.bean.EndStatusConstant;
 import com.clustercontrol.bean.ReturnValue;
 import com.clustercontrol.bean.StatusConstant;
 import com.clustercontrol.fault.HinemosUnknown;
+import com.clustercontrol.jobmanagement.bean.ConditionTypeConstant;
 import com.clustercontrol.jobmanagement.bean.DecisionObjectConstant;
+import com.clustercontrol.jobmanagement.bean.DelayNotifyConstant;
 import com.clustercontrol.jobmanagement.bean.JobConstant;
 import com.clustercontrol.jobmanagement.bean.JudgmentObjectConstant;
 import com.clustercontrol.jobmanagement.bean.RetryWaitStatusConstant;
 import com.clustercontrol.jobmanagement.factory.JobSessionNodeImpl;
 import com.clustercontrol.jobmanagement.model.JobInfoEntity;
+import com.clustercontrol.jobmanagement.model.JobSessionEntity;
 import com.clustercontrol.jobmanagement.model.JobSessionJobEntity;
 import com.clustercontrol.jobmanagement.model.JobSessionNodeEntity;
 import com.clustercontrol.jobmanagement.model.JobWaitInfoEntity;
@@ -415,10 +418,10 @@ public class JobSessionJobUtil {
 	}
 
 	/**
-	 * 繰り返し実行を設定されているジョブが繰り返し完了条件を満たしているかどうかを返します。 
+	 * 繰り返し実行を設定されているジョブが繰り返し継続条件を満たしているかどうかを返します。
 	 * 
 	 * @param sessionJob
-	 * @return true: 繰り返し完了条件を満たしている、false: 満たしていない。
+	 * @return true: 繰り返し継続条件を満たしている、false: 満たしていない。
 	 */
 	public static boolean checkRetryContinueCondition(JobSessionJobEntity sessionJob) {
 		Integer runCount = sessionJob.getRunCount();
@@ -430,7 +433,105 @@ public class JobSessionJobUtil {
 				|| (runCount < retryEndCount && endStatus == null)
 				|| (runCount < retryEndCount && !endStatus.equals(retryEndStatus));
 	}
-	
+
+	/**
+	 * 終了状態を基に、親ジョブネットの繰り返し対象外とするか判定します。
+	 * 開始遅延は常に対象外とし、終了遅延は当該実行の終了日時を基準に判定します。
+	 * 判定材料が不足する場合は、既存動作を維持するため繰り返し対象とします。
+	 */
+	private static boolean isRetrySuppressedByEndStatus(JobSessionJobEntity sessionJob) {
+		int status = sessionJob.getStatus();
+		// 「終了(開始遅延)」
+		if (status == StatusConstant.TYPE_END_START_DELAY) {
+			return true;
+		}
+		if (status != StatusConstant.TYPE_END_END_DELAY) {
+			return false;
+		}
+		// 「終了(終了遅延)」
+		JobSessionEntity session = sessionJob.getJobSessionEntity();
+		Long sessionDate = session == null ? null : session.getScheduleDate();
+		Long endDate = sessionJob.getEndDate();
+		if (sessionDate == null || endDate == null) {
+			m_log.warn("Retry target judgment falls back to existing behavior because delay date is missing."
+					+ " sessionId=" + sessionJob.getId().getSessionId()
+					+ ", jobunitId=" + sessionJob.getId().getJobunitId()
+					+ ", jobId=" + sessionJob.getId().getJobId()
+					+ ", sessionDate=" + sessionDate + ", endDate=" + endDate);
+			// 正常な状態では到達しない
+			return false;
+		}
+
+		// 終了遅延の場合は、当該実行の終了日時点で成立していたかをチェックする
+		return isRetrySuppressedByEndDelay(
+				sessionJob.getJobInfoEntity(), sessionDate.longValue(), endDate.longValue());
+	}
+
+	/**
+	 * 終了遅延の設定と当該実行の終了日時から、再評価しても成立結果が変わらない条件が
+	 * 成立済みか判定します。
+	 */
+	static boolean isRetrySuppressedByEndDelay(JobInfoEntity job, long sessionDate, long endDate) {
+		// セッション開始後の時間
+		boolean sessionConfigured = Boolean.TRUE.equals(job.getEndDelaySession());
+		// 時刻
+		boolean timeConfigured = Boolean.TRUE.equals(job.getEndDelayTime());
+		// ジョブ開始後の時間
+		boolean jobConfigured = Boolean.TRUE.equals(job.getEndDelayJob());
+		// 実行履歴からの変化量
+		boolean changeMountConfigured = Boolean.TRUE.equals(job.getEndDelayChangeMount());
+
+		boolean sessionSatisfied = sessionConfigured
+				&& isEndDelaySessionSatisfied(job, sessionDate, endDate);
+		boolean timeSatisfied = timeConfigured
+				&& isEndDelayTimeSatisfied(job, sessionDate, endDate);
+
+		if (Integer.valueOf(ConditionTypeConstant.TYPE_AND).equals(job.getEndDelayConditionType())) {
+			// 再評価可能な条件を含むAND条件は、次回実行で結果が変わり得るため対象とする
+			if (jobConfigured || changeMountConfigured) {
+				return false;
+			}
+			boolean immutableConfigured = sessionConfigured || timeConfigured;
+			return immutableConfigured
+					&& (!sessionConfigured || sessionSatisfied)
+					&& (!timeConfigured || timeSatisfied);
+		}
+
+		// OR条件は、再評価しても成立結果が変わらない条件が1つでも成立済みなら対象外とする
+		// 終了遅延判定時は再評価可能な条件で終了遅延が判定された場合でも、
+		// 当該実行の終了日時点でいずれかが成立済みなら現時点以降も成立するため、
+		// 当初の判定を厳密に再判定する必要はない
+		return sessionSatisfied || timeSatisfied;
+	}
+
+	private static boolean isEndDelaySessionSatisfied(JobInfoEntity job, long sessionDate, long endDate) {
+		// 当該実行の終了日時が、終了遅延の「セッション開始後の時間」を満たしていたかチェックする
+		Integer delayMinutes = job.getEndDelaySessionValue();
+		if (delayMinutes == null) {
+			return false;
+		}
+		Calendar work = HinemosTime.getCalendarInstance();
+		work.setTimeInMillis(sessionDate);
+		work.add(Calendar.MINUTE, delayMinutes.intValue());
+		return work.getTimeInMillis() <= endDate;
+	}
+
+	private static boolean isEndDelayTimeSatisfied(JobInfoEntity job, long sessionDate, long endDate) {
+		// 当該実行の終了日時が、終了遅延の「時刻」を満たしていたかチェックする
+		Long delayTime = job.getEndDelayTimeValue();
+		if (delayTime == null) {
+			return false;
+		}
+		Calendar sessionCal = HinemosTime.getCalendarInstance();
+		sessionCal.setTimeInMillis(sessionDate);
+		sessionCal.set(Calendar.HOUR_OF_DAY, 0);
+		sessionCal.set(Calendar.MINUTE, 0);
+		sessionCal.set(Calendar.SECOND, 0);
+		sessionCal.set(Calendar.MILLISECOND, 0);
+		long endDelay = sessionCal.getTimeInMillis() + delayTime.longValue() + HinemosTime.getTimeZoneOffset();
+		return endDelay <= endDate;
+	}
+
 	/**
 	 * 繰り返し実行において対象のジョブの状態をリセットします。
 	 * 
@@ -454,11 +555,12 @@ public class JobSessionJobUtil {
 			sessionJob.setStatus(StatusConstant.TYPE_WAIT);
 		}
 
-		//終了状態、終了値、開始・終了日時、実行回数をクリアしておく
+		//終了状態、終了値、開始・終了日時、遅延通知フラグ、実行回数をクリアしておく
 		sessionJob.setEndStatus(null);
 		sessionJob.setEndValue(null);
 		sessionJob.setStartDate(null);
 		sessionJob.setEndDate(null);
+		sessionJob.setDelayNotifyFlg(DelayNotifyConstant.NONE);
 		if (resetRunCount) {
 			//繰り返しの最も外側のジョブは実行回数をリセットしない
 			sessionJob.setRunCount(0);
@@ -474,43 +576,89 @@ public class JobSessionJobUtil {
 			sessionNode.setErrorRetryCount(0);
 		}
 	}
-	
-	/**
-	 * 繰り返し実行において対象のジョブの状態を再帰的にリセットします。
-	 * 
-	 * @param sessionJob
-	 */
-	public static void resetJobStatusRecursive(JobSessionJobEntity sessionJob, boolean resetRunCount) {
-		//繰り返す最上位のジョブは実行回数をリセットしないためfalseを渡す
-		resetJobStatus(sessionJob, resetRunCount);
 
-		//ジョブネットの場合は配下のジョブのステータスを再帰的に変更
-		String sessionId = sessionJob.getId().getSessionId();
-		String jobunitId = sessionJob.getId().getJobunitId();
-		String jobId = sessionJob.getId().getJobId();
+	/**
+	 * 親ジョブネットの繰り返し対象となる枝だけを再帰的にリセットし、
+	 * リトライ待機状態を設定します。
+	 * <p>
+	 * 子を持たないジョブネットは同様にリトライの対象とします。
+	 * 子を持つジョブネットは、対象となる子が1件以上ある場合だけ対象とします。
+	 * </p>
+	 * 繰り返し対象が1件もない場合は、自身の待機状態を解除し、falseを返します。
+	 *
+	 * @param sessionJob セッションジョブ
+	 * @param isTop true: 最上位、false: 配下
+	 * @return true: 繰り返し対象あり、false: 繰り返し対象なし
+	 */
+	public static boolean resetRetryTargetJobStatusRecursive(JobSessionJobEntity sessionJob, boolean isTop) {
+		// 自身が対象外の終了状態かをチェックする
+		if (isRetrySuppressedByEndStatus(sessionJob)) {
+			if (m_log.isDebugEnabled()) {
+				m_log.debug("resetRetryTargetJobStatusRecursive() : Excluding branch from retry target." + " sessionId="
+						+ sessionJob.getId().getSessionId() + ", jobunitId=" + sessionJob.getId().getJobunitId()
+						+ ", jobId=" + sessionJob.getId().getJobId() + ", status=" + sessionJob.getStatus());
+			}
+			// 自身を含め、自身の枝の待機状態を再帰的に解除する
+			setRetryJobStatusRecursive(sessionJob, RetryWaitStatusConstant.NONE);
+			return false;
+		}
+
+		// ジョブネットの場合、自身の子を再帰的にリセットする
 		if (sessionJob.getJobInfoEntity().getJobType() == JobConstant.TYPE_JOBNET) {
-			List<JobSessionJobEntity> childSessionJobList =
-				QueryUtil.getChildJobSessionJob(sessionId, jobunitId, jobId);
-			for (JobSessionJobEntity childSessionJob: childSessionJobList) {
-				//配下のジョブは実行回数をリセットする
-				resetJobStatusRecursive(childSessionJob, true);
+			List<JobSessionJobEntity> childSessionJobList = QueryUtil.getChildJobSessionJob(
+					sessionJob.getId().getSessionId(),
+					sessionJob.getId().getJobunitId(),
+					sessionJob.getId().getJobId());
+			boolean hasRetryTarget = childSessionJobList.isEmpty();
+			for (JobSessionJobEntity childSessionJob : childSessionJobList) {
+				if (resetRetryTargetJobStatusRecursive(childSessionJob, false)) {
+					hasRetryTarget = true;
+				}
+			}
+			// 対象が1件もない場合は自身の待機状態を解除する
+			if (!hasRetryTarget) {
+				sessionJob.setRetryWaitStatus(RetryWaitStatusConstant.NONE);
+				return false;
 			}
 		}
+
+		// 最上位ではない場合は実行回数のリセット対象となる
+		boolean resetRunCount = !isTop;
+		// 繰り返し対象の場合は自身のジョブの状態をリセットし、待機状態を設定する
+		resetJobStatus(sessionJob, resetRunCount);
+		sessionJob.setRetryWaitStatus(isTop ? RetryWaitStatusConstant.WAIT : RetryWaitStatusConstant.PARENT_WAIT);
+		return true;
 	}
 
 	/**
-	 * ジョブをリトライ待ち中の状態にする。ジョブネットの場合は再帰的に変更する。
+	 * 再帰的にリトライ待機中のジョブネット/ジョブの状態を、待機中を表す状態に設定する。
+	 *
+	 * {@link #resetRetryTargetJobStatusRecursive(JobSessionJobEntity, boolean)} で
+	 * 選別した枝だけを対象にします。
+	 *
+	 * すでに選別済みのため、ここでは RetryWaitStatus の変更は行いません。
 	 * 
 	 * @param sessionJob セッションジョブ
 	 * @param setMessage セッションノードにリトライ待ちメッセージをセットするかのフラグ
+	 * @param interval メッセージに表示する待機時間
 	 */
-	public static void toRetryWaitingStatusRecursive(JobSessionJobEntity sessionJob, boolean setMessage, Integer interval) {
-		// セッションジョブを実行中にする
-		sessionJob.setStatus(StatusConstant.TYPE_RUNNING);
+	public static void toRetryTargetWaitingStatusRecursive(JobSessionJobEntity sessionJob, boolean setMessage,
+			Integer interval) {
+		toRetryTargetWaitingStatusRecursive(sessionJob, setMessage, interval, false);
+	}
 
-		// セッションノードを実行中にしてメッセージをセットする
-		List<JobSessionNodeEntity> sessionNodeList = sessionJob.getJobSessionNodeEntities();
-		for (JobSessionNodeEntity sessionNode : sessionNodeList) {
+	private static void toRetryTargetWaitingStatusRecursive(JobSessionJobEntity sessionJob, boolean setMessage,
+			Integer interval, boolean child) {
+		int expectedWaitStatus = child ? RetryWaitStatusConstant.PARENT_WAIT : RetryWaitStatusConstant.WAIT;
+		// 待機中の状態でなければ変更しない
+		if (!Integer.valueOf(expectedWaitStatus).equals(sessionJob.getRetryWaitStatus())) {
+			return;
+		}
+
+		// 状態を「実行中」に変更する
+		sessionJob.setStatus(StatusConstant.TYPE_RUNNING);
+		// セッションノードも「実行中」に変更し、メッセージを設定する
+		for (JobSessionNodeEntity sessionNode : sessionJob.getJobSessionNodeEntities()) {
 			sessionNode.setStatus(StatusConstant.TYPE_RUNNING);
 			if (setMessage) {
 				new JobSessionNodeImpl().setMessage(sessionNode,
@@ -518,16 +666,12 @@ public class JobSessionJobUtil {
 			}
 		}
 
-		// ジョブネットの場合は配下のジョブのステータスを再帰的に変更
-		String sessionId = sessionJob.getId().getSessionId();
-		String jobunitId = sessionJob.getId().getJobunitId();
-		String jobId = sessionJob.getId().getJobId();
+		// ジョブネットの場合は再帰処理
 		if (sessionJob.getJobInfoEntity().getJobType() == JobConstant.TYPE_JOBNET) {
-			List<JobSessionJobEntity> childSessionJobList = QueryUtil.getChildJobSessionJob(sessionId, jobunitId,
-					jobId);
-			for (JobSessionJobEntity childSessionJob : childSessionJobList) {
-				// 配下のジョブをリトライ待ち状態にする
-				toRetryWaitingStatusRecursive(childSessionJob, setMessage, interval);
+			for (JobSessionJobEntity childSessionJob : QueryUtil.getChildJobSessionJob(
+					sessionJob.getId().getSessionId(), sessionJob.getId().getJobunitId(),
+					sessionJob.getId().getJobId())) {
+				toRetryTargetWaitingStatusRecursive(childSessionJob, setMessage, interval, true);
 			}
 		}
 	}

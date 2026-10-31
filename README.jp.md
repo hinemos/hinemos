@@ -12,116 +12,60 @@
 
 Hinemosは大規模、複雑化するITシステムの「監視」や「ジョブ」といった「運用業務の自動化」を実現し、オープンソースソフトウェアが持つコストメリットを最大限に活用できる統合運用管理ソフトウェアです。
 
-[README(English)](README.md) | [Hinemosポータル](http://www.hinemos.info/) | [パッケージダウンロード](https://github.com/hinemos/hinemos/releases/tag/v7.0.4#packages_704)
+[README(English)](README.md) | [Hinemosポータル](http://www.hinemos.info/) | [パッケージダウンロード](https://github.com/hinemos/hinemos/releases/tag/v7.0.4_2#packages)
 
-## インストール
+## インストール・バージョンアップ
 
-Hinemosはコマンドひとつでインストールできます。
+Hinemosマネージャのインストールおよびバージョンアップは、以下のコマンドで実施できます。
 
 - マネージャのインストール
   - RHEL 7.x  
-```$ rpm -ivh https://github.com/hinemos/hinemos/releases/download/v7.0.4/hinemos-7.0-manager-7.0.4-1.el7.x86_64.rpm```
+```$ rpm -ivh https://github.com/hinemos/hinemos/releases/download/v7.0.4_2/hinemos-7.0-manager-7.0.4-2.el7.x86_64.rpm```
   - RHEL 8.x  
-```$ rpm -ivh https://github.com/hinemos/hinemos/releases/download/v7.0.4/hinemos-7.0-manager-7.0.4-1.el8.x86_64.rpm```
+```$ rpm -ivh https://github.com/hinemos/hinemos/releases/download/v7.0.4_2/hinemos-7.0-manager-7.0.4-2.el8.x86_64.rpm```
   - RHEL 9.x  
-```$ rpm -ivh https://github.com/hinemos/hinemos/releases/download/v7.0.4/hinemos-7.0-manager-7.0.4-1.el9.x86_64.rpm```
+```$ rpm -ivh https://github.com/hinemos/hinemos/releases/download/v7.0.4_2/hinemos-7.0-manager-7.0.4-2.el9.x86_64.rpm```
 
+- マネージャのバージョンアップ
+  既存のHinemosマネージャを同一バージョンのパッケージ（リリース番号：2）へ更新します。
 
-- Webクライアントのインストール
   - RHEL 7.x  
-```$ rpm -ivh https://github.com/hinemos/hinemos/releases/download/v7.0.4/hinemos-7.0-web-7.0.4-1.el7.x86_64.rpm```
+```$ rpm -Uvh --prefix=[Hinemosマネージャのインストールディレクトリ] https://github.com/hinemos/hinemos/releases/download/v7.0.4_2/hinemos-7.0-manager-7.0.4-2.el7.x86_64.rpm```
   - RHEL 8.x  
-```$ rpm -ivh https://github.com/hinemos/hinemos/releases/download/v7.0.4/hinemos-7.0-web-7.0.4-1.el8.x86_64.rpm```
+```$ rpm -Uvh --prefix=[Hinemosマネージャのインストールディレクトリ] https://github.com/hinemos/hinemos/releases/download/v7.0.4_2/hinemos-7.0-manager-7.0.4-2.el8.x86_64.rpm```
   - RHEL 9.x  
-```$ rpm -ivh https://github.com/hinemos/hinemos/releases/download/v7.0.4/hinemos-7.0-web-7.0.4-1.el9.x86_64.rpm```
+```$ rpm -Uvh --prefix=[Hinemosマネージャのインストールディレクトリ] https://github.com/hinemos/hinemos/releases/download/v7.0.4_2/hinemos-7.0-manager-7.0.4-2.el9.x86_64.rpm```
 
-詳細は[Hinemos ver.7.0 基本機能マニュアル](https://github.com/hinemos/hinemos/releases/download/v7.0.4/ja_Base_Linux_7.0_rev35.pdf)をご覧下さい。
+詳細は[Hinemos ver.7.0 基本機能マニュアル](https://github.com/hinemos/hinemos/releases/download/v7.0.4_2/ja_Base_Linux_7.0_rev41.pdf)をご覧下さい。
 
 
-## ver.7.0新機能
+## ver.7.0新機能（リリース番号：2）
 
-- 監視
-    - #13586 SDML(Software Defined Monitoring and Logging)
+新機能の追加はございません。
 
-- エンタープライズ
-    - #13585 RPA管理機能
-
-- ユーティリティツール
-    - #13115 Grafanaプラグイン
-
-## ver.7.0機能改善
-
-- マネージャ、エージェント、クライアント
-    - #15254、#15260、15187 JREでTLSが1.3がデフォルトとなる変更に伴い、Hinemosでの通信がTLS1.2で行われるように対応する
-
-- クライアント・エージェント
-    - #11218 フィルタ条件保存
-    - #12671 エージェントヘルスチェック
-    - #10237 オペレーションログへのログインセッションと操作を紐づけた記録
-    - #12483 Windows版Hinemosエージェントのインストーラ改善
+## ver.7.0機能改善（リリース番号：2）
 
 - リポジトリ
-    - #11519 ノード情報にクラウド・仮想化管理の項目追加
-    - #12342 ノード情報にRPA管理の項目追加
-    - #12729 DHCPサポート機能
-    - #12729 エージェント設定によるスコープ自動割当て
-    - #11479 構成情報取得設定 ユーザ任意情報コマンド動作モード(repository.cmdb.command.mode) "auto"の場合の動作変更
+  - #7019031 DHCPサポート機能において、エージェントとの疎通タイムアウト時にノードを無効化するかを制御可能にする
 
-- 通知
-    - #11692 REST通知
-    - #11611 通知結果にIDを追加
-    - #11479 イベントカスタムコマンド コマンドの実行モード(monitor.event.customcmd.cmdN.mode) "auto"の場合の動作変更
-    - #14716 通知の監視詳細、アプリケーションおよびスコープの内容を改善する
+- カレンダ
+  - #7019223 振り替えが有効な詳細設定を多数含むカレンダ利用時の表示性能改善
 
 - メンテナンス
-   - #12256 履歴削除にメンテナンス種別に「ジョブ連携メッセージ削除」追加
-   - #11519 履歴削除にメンテナンス種別に「RPAシナリオ 実績削除」追加
-   - #11319 Hinemosに登録されているデータをファイル出力するスクリプト追加
+  - #7020381 hinemos_clear_tmp.sh/ps1にて、クリアの対象となるデータの内容一覧や数を表示できるようにする
 
 - セルフチェック
-    - #10151 HinemosエージェントのINTERNALイベントをSyslog送信に対応
-    - #7227 マネージャで生じたINTERNALイベントのメール送信件名指定
+  - #7019973 マネージャのセルフチェック機能で使用するSNMPポーリングについて、SNMPv3に対応する
+  - #7022015 セルフチェック機能に関わるSNMPでの接続設定不備についてユーザが気付けるようにする
 
-- 監視
-    - #12427 ログ件数監視の仕様改善
-    - #12774 カスタムトラップ監視のMC機能対応
-    - #11714 文字列系監視の重要度変化に対する仕様改善
-    - #12758 クラウドサービス監視の重要度変化に対する仕様改善
-    - #11519 ログファイル監視 ディレクトリのノードプロパティ対応
-    - #11479 カスタム監視 カスタム監視のコマンド動作に関するOSプラットフォーム定義(monitor.custom.command.mode) "auto"の場合の動作変更
-    - #12149 HTTP監視(シナリオ)がリダイレクトに対応
-    - #11524 Windowsサービス監視で使用するWinRMの認証方法にNTLM認証を追加
+- アカウント
+  - #7022433 Administratorsロールに所属しないユーザによる、Administratorsロールおよび所属ユーザへの変更操作を制限する
 
-- ジョブ
-    - #11318 ジョブセッション事前生成
-    - #12256 ジョブ連携メッセージ
-    - #12487 ファイルチェックジョブ
-    - #12488 標準出力のファイル出力
-    - #12639 戻り値の飛び番対応
-    - #12486 複数待ち条件対応
-    - #12486 待ち条件の判定ロジック修正
-    - #12606 繰り返し実行
-    - #11479 コマンドジョブ 起動コマンド動作モード(job.command.mode) "auto"の場合の動作変更
-
-- クラウド管理
-    - #12342 クラウドログ監視
-    - #12482 クラウド通知
-    - #12395 クラウドリソース制御ジョブのMC対応
-    - #12130 ノードの管理対象フラグがコンピュートの操作に応じて変更されるよう改善
-
-- ノードマップ
-    - #11507 構成情報ダウンロードの内容にファシリティ名を追加
-
-- その他改善
-    - #11226 メール送信に使用するSMTPサーバを複数登録できるよう改善
-    - #13144 メール送信の認証方法にOAuth2.0を追加
-
-
-詳細は[リリースノート](https://github.com/hinemos/hinemos/releases/tag/v7.0.4)をご覧下さい。
+詳細は[リリースノート](https://github.com/hinemos/hinemos/releases)をご覧下さい。
 
 ## ドキュメント
 
-- Hinemos ver.7.0 基本機能マニュアル ([ja_Base_Linux_7.0_rev35.pdf](https://github.com/hinemos/hinemos/releases/download/v7.0.4/ja_Base_Linux_7.0_rev35.pdf) )
+- Hinemos ver.7.0 基本機能マニュアル ([ja_Base_Linux_7.0_rev41.pdf](https://github.com/hinemos/hinemos/releases/download/v7.0.4_2/ja_Base_Linux_7.0_rev41.pdf) )
 
 ## ライセンス
 

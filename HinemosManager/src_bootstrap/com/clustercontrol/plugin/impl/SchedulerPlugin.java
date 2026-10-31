@@ -587,6 +587,44 @@ public class SchedulerPlugin implements HinemosPlugin {
 		}
 	}
 
+	/**
+	 * 発火処理中に完了扱いとなったジョブを削除する。
+	 * <p>
+	 * 通常の deleteJob() と異なり、対象は既に DelayQueue から取り出されているため、
+	 * worker の cancel や queue remove は行わず、DBMS 定義と jobs の対応だけを削除する。
+	 * </p>
+	 *
+	 * @throws InvalidRole DBMSスケジューラ定義の削除権限がない場合
+	 */
+	public static void removeCompletedJob(SchedulerType type, String name, String group, Trigger trigger)
+			throws InvalidRole {
+		if (log.isDebugEnabled()) {
+			log.debug("removeCompletedJob() name:" + name + ", group:" + group);
+		}
+
+		if (SchedulerPlugin.isDBMS(type)) {
+			synchronized (_schedulerLock) {
+				// 登録変更によって同じ name/group が別 Trigger に置き換わっている場合、
+				// ここでDBを削除すると新しいスケジュール定義を消してしまうため Trigger の同一性をチェック
+				if (!_scheduler.get(type).containsSameTrigger(new JobKey(name, group), trigger)) {
+					log.warn("removeCompletedJob() : skip removing replaced job. name=" + name + ", group=" + group);
+					return;
+				}
+			}
+
+			if (log.isDebugEnabled()) {
+				log.debug("removeCompletedJob() : deleteDbmsScheduler() call.");
+			}
+			ModifyDbmsScheduler dbms = new ModifyDbmsScheduler();
+			dbms.deleteDbmsScheduler(name, group);
+		}
+
+		synchronized (_schedulerLock) {
+			// DB削除後も念のため同一性を確認し、古い完了処理で新しいメモリ定義を消さない。
+			_scheduler.get(type).removeFromJobsIfSame(new JobKey(name, group), trigger);
+		}
+	}
+
 	@SuppressWarnings("unchecked")
 	private void initTrigger() throws HinemosUnknown {
 		// setup Job for Status Notification Management

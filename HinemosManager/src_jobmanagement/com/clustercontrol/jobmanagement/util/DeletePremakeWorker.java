@@ -8,6 +8,7 @@
 
 package com.clustercontrol.jobmanagement.util;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -64,7 +65,7 @@ public class DeletePremakeWorker {
 	}
 
 	/**
-	 * 事前生成ジョブセッション削除処理
+	 * 事前生成ジョブセッション削除処理(非同期)
 	 * 
 	 * @param jobkickId 実行契機ID
 	 */
@@ -82,7 +83,57 @@ public class DeletePremakeWorker {
 			throw new HinemosUnknown("deletePremake() error", e);
 		}
 	}
+	
+	/**
+	 * 事前生成ジョブセッション削除処理(同期)
+	 * 本メソッドはトランザクションを開始/コミットしません。
+	 * 呼び出し元でトランザクションを開始してから呼び出してください。
+	 * 
+	 * @param jobkickId 実行契機ID
+	 */
+	public static void deletePremakeSync(String jobkickId) throws HinemosUnknown {
+		if (jobkickId == null || jobkickId.isEmpty()) {
+			throw new HinemosUnknown("deletePremake() Error : jobkickId is empty.");
+		}
 
+		m_log.info("deletePremakeSync() start jobkickId=" + jobkickId);
+
+		// 処理件数
+		int count = 0;
+		List<String> sessionIdList = Collections.emptyList();
+
+		JpaTransactionManager jtm = null;
+		try {
+			jtm = new JpaTransactionManager();
+
+			synchronized (MaintenanceJob._deleteLock) {
+				long start = System.currentTimeMillis();
+				//削除対象のセッションIDは削除成功後、セッションIDのロック削除を行うため事前に取得
+				sessionIdList = QueryUtil.getJobSessionIdListByJobkickIdAndStatus(jobkickId, StatusConstant.TYPE_SCHEDULED);
+				// 削除処理
+				if (!sessionIdList.isEmpty()) {
+					// 事前生成ジョブセッションの削除
+					count = QueryUtil.deleteJobSessionListByJobkickIdAndStatus(jobkickId, StatusConstant.TYPE_SCHEDULED);
+				}
+
+				if (m_log.isDebugEnabled()) {
+					m_log.debug(String.format("deletePremakeSync() delete premake jobsession created from jobkickId=%s, "
+							+ "count=%d, removeTime=%d ms.",
+							jobkickId, count, System.currentTimeMillis() - start));
+				}
+			}
+		} catch (Exception e) {
+			// 処理失敗
+			throw new HinemosUnknown(e.getMessage(), e);
+		} finally {
+			if (jtm != null) {
+				// INTERNAL通知を実施する。件数が0件以上は正常終了の通知、ロールバック時は失敗した旨の通知
+				jtm.addCallback(new DeletePremakeCallback(jobkickId, count, sessionIdList));
+				jtm.close();
+			}
+		}
+	}
+	
 	/**
 	 * 事前生成ジョブセッションの削除を行うスレッドクラス
 	 */
