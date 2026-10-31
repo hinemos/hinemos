@@ -922,6 +922,15 @@ public class QueryUtil {
 	}
 
 	/**
+	 * JobSessionEntityを起点にEclipseLinkの2次キャッシュ関連エンティティのセットを取得する。
+	 * 
+	 * @return ジョブセッションの2次キャッシュと関連エンティティのセット
+	 */
+	public static Set<Class<?>> getJobSessionEvictSet() {
+		return JOB_SESSION_EVICT_SET;
+	}
+	
+	/**
 	 * 指定されたルートエンティティを起点に、EclipseLinkの2次キャッシュをリフレクションを使って関連エンティティを取得し、セットとして返す。
 	 * 
 	 * @param rootEntity

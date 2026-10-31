@@ -247,10 +247,42 @@
 			]]>
 		</query>
 	</named-query>
+	<named-query name="JobSessionEntity.findSessionIdByJobkickIdAndStatus">
+		<query>
+			<![CDATA[
+				SELECT a.sessionId FROM JobSessionEntity a
+				WHERE a.sessionGenerateJobkickId = :sessionGenerateJobkickId
+				AND EXISTS (
+					select 'X'
+					FROM JobSessionJobEntity b
+					WHERE b.id.sessionId = a.sessionId
+					AND   b.parentJobunitId = :parentJobunitId
+					AND   b.parentJobId = :parentJobId
+					AND   b.status = :status
+				)
+			]]>
+		</query>
+	</named-query>
 	<named-query name="JobSessionEntity.findByJobkickIdAndStatus">
 		<query>
 			<![CDATA[
 				SELECT a FROM JobSessionEntity a
+				WHERE a.sessionGenerateJobkickId = :sessionGenerateJobkickId
+				AND EXISTS (
+					select 'X'
+					FROM JobSessionJobEntity b
+					WHERE b.id.sessionId = a.sessionId
+					AND   b.parentJobunitId = :parentJobunitId
+					AND   b.parentJobId = :parentJobId
+					AND   b.status = :status
+				)
+			]]>
+		</query>
+	</named-query>
+	<named-query name="JobSessionEntity.deleteByJobkickIdAndStatus">
+		<query>
+			<![CDATA[
+				DELETE FROM JobSessionEntity a
 				WHERE a.sessionGenerateJobkickId = :sessionGenerateJobkickId
 				AND EXISTS (
 					select 'X'

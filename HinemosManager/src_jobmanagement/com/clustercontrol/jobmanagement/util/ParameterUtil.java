@@ -664,8 +664,6 @@ public class ParameterUtil {
 			throws JobInfoNotFound, HinemosUnknown, FacilityNotFound, InvalidRole {
 		// Local Variables
 		String sessionId = info.getId().getSessionId();
-		String jobid = info.getId().getJobId();
-		String jobName = info.getJobName();
 		String commandOrig = source;	// 変換前文字列
 		String commandConv = source;	// 変換後文字列
 		int maxReplaceWord = HinemosPropertyCommon.replace_param_max.getIntegerValue().intValue();

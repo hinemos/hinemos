@@ -871,7 +871,13 @@ public class ModifyJob {
 							JobLinkJobExpMstEntity expEntity = new JobLinkJobExpMstEntity(jobMst, expInfo.getKey());
 							// 重複チェック
 							jtm.checkEntityExists(JobLinkJobExpMstEntity.class, expEntity.getId());
-							expEntity.setValue(expInfo.getValue());
+							String value = expInfo.getValue();
+							if (value == null) {
+								m_log.debug("createJobMasterData() : job link expansion value is null. use empty string. " +
+										"jobId=" + info.getId() + ", key=" + expInfo.getKey());
+								value = "";
+							}
+							expEntity.setValue(value);
 							// 登録
 							em.persist(expEntity);
 							expEntity.relateToJobMstEntity(jobMst);
@@ -929,7 +935,13 @@ public class ModifyJob {
 							JobLinkJobExpMstEntity expEntity = new JobLinkJobExpMstEntity(jobMst, expInfo.getKey());
 							// 重複チェック
 							jtm.checkEntityExists(JobLinkJobExpMstEntity.class, expEntity.getId());
-							expEntity.setValue(expInfo.getValue());
+							String value = expInfo.getValue();
+							if (value == null) {
+								m_log.debug("createJobMasterData() : job link expansion value is null. use empty string. " +
+										"jobId=" + info.getId() + ", key=" + expInfo.getKey());
+								value = "";
+							}
+							expEntity.setValue(value);
 							// 登録
 							em.persist(expEntity);
 							expEntity.relateToJobMstEntity(jobMst);

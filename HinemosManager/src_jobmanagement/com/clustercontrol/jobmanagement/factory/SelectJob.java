@@ -1777,7 +1777,9 @@ public class SelectJob {
 								srcFacilityName,
 								dstFacilityId,
 								destFacilityName,
-								job.getCheckFlg());
+								job.getCheckFlg(),
+								childSessionJob.getStatus(),
+								childSessionJob.getEndStatus());
 				ret.addAll(list);
 			}
 		}
@@ -1821,7 +1823,9 @@ public class SelectJob {
 			String srcFacilityName,
 			String destFacilityId,
 			String destFacilityName,
-			boolean checksum) throws JobInfoNotFound {
+			boolean checksum,
+			Integer parentStatus,
+			Integer parentEndStatus) throws JobInfoNotFound {
 
 		final String STATUS = "_STATUS";
 		final String END_STATUS = "_END_STATUS";
@@ -1958,9 +1962,16 @@ public class SelectJob {
 					if (obj != null) {
 						endDate = (Long)obj;
 					}
+					//親（ジョブネット）が完了しているのに 待機のままの場合、親の状態にて代替
+					Integer status =(Integer)jobIdMap.get(fileJobId + STATUS); 
+					Integer endStatus =(Integer)jobIdMap.get(fileJobId + END_STATUS); 
+					if(status == StatusConstant.TYPE_WAIT && parentStatus >= StatusConstant.TYPE_END ){
+						status = parentStatus;
+						endStatus = parentEndStatus;
+					}
 					JobForwardFile info = new JobForwardFile(
-							(Integer)jobIdMap.get(fileJobId + STATUS),
-							(Integer)jobIdMap.get(fileJobId + END_STATUS),
+							status,
+							endStatus,
 							(String)jobIdMap.get(fileJobId + FILE),
 							srcFacilityId,
 							srcFacilityName,

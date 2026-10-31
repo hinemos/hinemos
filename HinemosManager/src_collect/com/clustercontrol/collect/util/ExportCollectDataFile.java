@@ -100,7 +100,9 @@ public class ExportCollectDataFile {
 			// zip名はクライアント側でリネームされるため、ここでは厳密に命名しない
 			createFileRetryMax = HinemosPropertyCommon.collect_createfile_retry_max.getIntegerValue();
 			String exportDirectory = HinemosPropertyDefault.performance_export_dir.getStringValue();
-			String summaryTypeStr = Messages.getString(SummaryTypeConstant.typeToMessageCode(summaryType), Locale.ENGLISH);
+			String summaryTypeStr = Messages.getString(
+					SummaryTypeConstant.typeToMessageCode(summaryType),
+					Locale.ENGLISH).replaceAll(" ", "");
 			String tmpDirName = null;
 			String zipName = null;
 			SimpleDateFormat sdf = new SimpleDateFormat("yyyyMMddHHmmss");

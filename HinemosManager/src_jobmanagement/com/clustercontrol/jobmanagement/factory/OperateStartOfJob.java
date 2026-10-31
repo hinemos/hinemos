@@ -27,6 +27,7 @@ import com.clustercontrol.fault.JobInfoNotFound;
 import com.clustercontrol.jobmanagement.bean.DelayNotifyConstant;
 import com.clustercontrol.jobmanagement.bean.EndStatusCheckConstant;
 import com.clustercontrol.jobmanagement.bean.JobConstant;
+import com.clustercontrol.jobmanagement.bean.RetryWaitStatusConstant;
 import com.clustercontrol.jobmanagement.model.JobInfoEntity;
 import com.clustercontrol.jobmanagement.model.JobSessionJobEntity;
 import com.clustercontrol.jobmanagement.model.JobSessionNodeEntity;
@@ -36,6 +37,7 @@ import com.clustercontrol.jobmanagement.util.FromRunningAfterCommitCallback;
 import com.clustercontrol.jobmanagement.util.JobMultiplicityCache;
 import com.clustercontrol.jobmanagement.util.QueryUtil;
 import com.clustercontrol.notify.session.NotifyControllerBean;
+import com.clustercontrol.util.MessageConstant;
 import com.clustercontrol.util.Singletons;
 
 /**
@@ -99,6 +101,9 @@ public class OperateStartOfJob {
 
 	private JobSessionJobEntity startJobPre(String sessionId, String jobunitId, String jobId, String facilityId)
 			throws JobInfoNotFound, InvalidRole {
+		// 自身または親がリトライ待機中かをチェックする
+		checkRetryWaitingAncestor(sessionId, jobunitId, jobId);
+
 		//実行状態クリア
 		clearStatus(sessionId, jobunitId, jobId, facilityId);
 
@@ -109,6 +114,55 @@ public class OperateStartOfJob {
 		setStatus(sessionId, sessionJob.getParentJobunitId(), sessionJob.getParentJobId(), StatusConstant.TYPE_RUNNING);
 
 		return sessionJob;
+	}
+
+	/**
+	 * 自身または親ジョブネットのリトライ待機中は、配下の状態をリトライ対象判定まで維持するため、
+	 * 開始[即時]を許可しません。
+	 *
+	 * リトライ待機中は以下の状態を前提とします。
+	 * <p>
+	 * ジョブネット/ジョブ:
+	 *   - 実行状態: 実行中 (StatusConstant.TYPE_RUNNING)
+	 *   - リトライ待機状態: 待機 (RetryWaitStatusConstant.WAIT)
+	 * 配下のジョブネット/ジョブ（リトライ対象）:
+	 *   - 実行状態: 実行中 (StatusConstant.TYPE_RUNNING)
+	 *   - リトライ待機状態: 親の待機 (RetryWaitStatusConstant.PARENT_WAIT)
+	 * 配下のジョブネット/ジョブ（開始遅延/終了遅延リトライ対象外）:
+	 *   - 実行状態: 終了(開始遅延) (StatusConstant.TYPE_END_START_DELAY) / 終了(終了遅延) (StatusConstant.TYPE_END_END_DELAY)
+	 *   - リトライ待機状態: リトライなし (RetryWaitStatusConstant.NONE)
+	 * </p>
+	 * この状態で自身のノードまたは配下のジョブの開始を許してしまうと、
+	 * 既存のリトライ予約を残したまま独立した実行状態が生まれてしまいます。
+	 *
+	 * 既存のジョブの開始処理/終了処理では、枝の独立した実行は想定していないため、
+	 * 自身または親のリトライ待機中は、ジョブの開始を禁止します。
+	 *
+	 */
+	private void checkRetryWaitingAncestor(String sessionId, String jobunitId, String jobId)
+			throws JobInfoNotFound, InvalidRole {
+		JobSessionJobEntity current = QueryUtil.getJobSessionJobPK(sessionId, jobunitId, jobId);
+		while (true) {
+			if (Integer.valueOf(RetryWaitStatusConstant.WAIT).equals(current.getRetryWaitStatus())) {
+				// 自身または親が待機中の場合は、例外を投げ操作を停止する
+				IllegalStateException e = new IllegalStateException(
+						MessageConstant.MESSAGE_JOB_OPERATION_FAILED_TO_START_DURING_RETRY_WAIT
+								.getMessage(current.getId().getJobId()));
+
+				m_log.info("startJobPre() : The target or an ancestor job is awaiting retry. sessionId="
+						+ current.getId().getSessionId() + ", jobunitId=" + current.getId().getJobunitId() + ", jobId="
+						+ current.getId().getJobId() + ", retryWaitStatus=" + current.getRetryWaitStatus()
+						+ ", exception=" + e.getClass().getSimpleName() + ", " + e.getMessage());
+				throw e;
+			}
+
+			String parentJobId = current.getParentJobId();
+			if (parentJobId == null || CreateJobSession.TOP_JOB_ID.equals(parentJobId)) {
+				return;
+			}
+			// 親を確認する
+			current = QueryUtil.getJobSessionJobPK(sessionId, current.getParentJobunitId(), parentJobId);
+		}
 	}
 
 	/**
