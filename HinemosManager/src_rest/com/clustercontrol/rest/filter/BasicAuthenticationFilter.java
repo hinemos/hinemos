@@ -56,7 +56,10 @@ public class BasicAuthenticationFilter implements ContainerRequestFilter {
 				reqContext.abortWith(checkResult);
 			}
 		} catch (Exception e) {
-			log.error("filter() : Exception=" + e.getMessage());
+			// 認証・権限確認が未完了のため、ログ出力だけで戻らず500で要求を中断する。
+			log.error("filter() : Authentication processing failed.", e);
+			reqContext.abortWith(RestAuthenticator.createInternalErrorResponse());
+			return;
 		}
 	}
 

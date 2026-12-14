@@ -10,8 +10,10 @@ package com.clustercontrol.rest.util;
 
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
+import javax.ws.rs.core.MediaType;
 import javax.ws.rs.core.Response;
 import javax.ws.rs.core.Response.Status;
 
@@ -148,6 +150,7 @@ public class RestAuthenticator {
 		// 認証ヘッダからBasic認証とBearer認証の情報を取得
 		String basicAuthHeader = null;
 		String bearerAuthHeader = null;
+		// 複数値・カンマ区切りでは、対象方式の最後の値を使う既存の選択順を維持する。
 		for (String authorizationEntity : authorizations) {
 			if (log.isDebugEnabled()) {
 				log.debug("authCheck() : line=" + authorizationEntity);
@@ -158,13 +161,15 @@ public class RestAuthenticator {
 			String[] credentialArray = authorizationEntity.split(",");
 			for (String credentialString : credentialArray) {
 				String trimString = credentialString.trim();
-				if (trimString.startsWith("Basic")) {
+				// BasicXYZ等を誤認しないよう、方式名だけを取り出して大小文字を無視した完全一致で判定する。
+				String scheme = trimString.split(" +", 2)[0];
+				if ("Basic".equalsIgnoreCase(scheme)) {
 					basicAuthHeader = trimString;
 					if (log.isDebugEnabled()) {
 						log.debug("authCheck() : basicAuthHeader=" + basicAuthHeader);
 					}
 				}
-				if (trimString.startsWith("Bearer")) {
+				if ("Bearer".equalsIgnoreCase(scheme)) {
 					bearerAuthHeader = trimString;
 					if (log.isDebugEnabled()) {
 						log.debug("authCheck() : bearerAuthHeader=" + bearerAuthHeader);
@@ -220,6 +225,21 @@ public class RestAuthenticator {
 	}
 
 	/**
+	 * 認証処理の想定外例外に対し、認証情報や内部の例外詳細を含まない応答を生成する。
+	 * ロケール等のリクエスト情報が未設定でも生成できるようにする。
+	 */
+	public static Response createInternalErrorResponse() {
+		// 例外付きコンストラクターのロケール参照と例外詳細の応答出力を避け、固定値で組み立てる。
+		ExceptionBody body = new ExceptionBody();
+		body.setStatus(Status.INTERNAL_SERVER_ERROR.getStatusCode());
+		body.setMessage("Authentication processing failed.");
+		body.setException(HinemosUnknown.class.getName());
+		body.setStack(Collections.emptyList());
+		return Response.status(Status.INTERNAL_SERVER_ERROR)
+				.type(MediaType.APPLICATION_JSON_TYPE).entity(body).build();
+	}
+
+	/**
 	 * システム権限情報リストの取得<br>
 	 * <br>
 	 * 実行メソッドが保持するシステム権限のリストを取得する。<br>
@@ -257,8 +277,8 @@ public class RestAuthenticator {
 				}
 			}
 		} catch (Exception e) {
-			log.error("getSystemPrivilegeList() : Failed to get @RestSystemPrivilege from  Method . method="
-					+ execMethod.getDeclaringClass() + "#" + execMethod.getName() + ", message=" + e.getMessage(), e);
+			// 途中までのリストを返すと必要権限の確認が欠落するため、上位のフィルターで500にする。
+			throw new IllegalStateException("Failed to read authorization metadata.", e);
 		}
 		return systemPrivilegeList;
 	}
@@ -293,9 +313,8 @@ public class RestAuthenticator {
 				log.debug("getNeedAdmin() : isAdminNeed = " + isNeedAdmin);
 			}
 		} catch (Exception e) {
-			log.error("getNeedAdmin() : Failed to get @RestSystemAdminPrivilege from  Method . method="
-					+ execMethod.getDeclaringClass().getName() + "#" + execMethod.getName() + ", message="
-					+ e.getMessage(), e);
+			// 取得失敗をfalse（管理者権限不要）と扱わず、上位のフィルターで500にする。
+			throw new IllegalStateException("Failed to read authorization metadata.", e);
 		}
 		return isNeedAdmin;
 	}
