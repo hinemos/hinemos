@@ -9,13 +9,12 @@
 package com.clustercontrol.ws.util;
 
 import java.util.ArrayList;
-import java.util.LinkedList;
+import java.util.List;
 import java.util.Map;
 
 import javax.xml.ws.WebServiceContext;
 import javax.xml.ws.handler.MessageContext;
 
-import org.apache.commons.codec.binary.Base64;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 
@@ -23,6 +22,7 @@ import com.clustercontrol.accesscontrol.auth.AuthenticationParams;
 import com.clustercontrol.accesscontrol.model.SystemPrivilegeInfo;
 import com.clustercontrol.accesscontrol.session.AccessControllerBean;
 import com.clustercontrol.commons.util.HinemosSessionContext;
+import com.clustercontrol.commons.util.HttpBasicAuthenticator;
 import com.clustercontrol.fault.HinemosUnknown;
 import com.clustercontrol.fault.InvalidRole;
 import com.clustercontrol.fault.InvalidUserPass;
@@ -111,25 +111,19 @@ public class HttpAuthenticator{
 		@SuppressWarnings("unchecked")
 		Map<String, ?> map = (Map<String, ?>)messageContext.get(MessageContext.HTTP_REQUEST_HEADERS);
 
+		// SOAP実装が返すリストの種類に依存しないよう、LinkedListに限定せずListで受け取る。
 		@SuppressWarnings("unchecked")
-		LinkedList<String> auth = (LinkedList<String>)map.get("Authorization");
+		List<String> auth = map == null ? null : (List<String>)map.get("Authorization");
 		if (auth == null || auth.size() == 0) {
 			String message = "Authorization does not exist";
 			m_log.info(message);
 			throw new InvalidUserPass(message);
 		}
 
-		/*
-		 * account = "Basic SElORU1PU19BR0VOVDpISU5FTU9TX0FHRU5U"
-		 * という形式。
-		 */
-		String accountBase64 = (auth.get(0));
-		m_log.trace("accountBase64 : " + accountBase64);
-		if (!"Basic".equalsIgnoreCase(accountBase64.split(" ")[0])) {
-			m_log.info("Basic auth does not exist : " + accountBase64.split(" ")[0]);
-		}
-		accountBase64 = accountBase64.split(" ")[1];
-		return new String(Base64.decodeBase64(accountBase64));
+		// 先頭値を使う既存の選択方法を維持し、形式検証はRESTと共通化する。
+		// 認証ヘッダーの既存TRACEログは共通メソッドで出力するため、ここでは重複出力しない。
+		// 不正形式のInvalidUserPassは上位へ伝え、既存のSOAPエラー処理で拒否する。
+		return HttpBasicAuthenticator.getAccount(auth.get(0));
 	}
 
 	/**

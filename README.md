@@ -38,33 +38,15 @@ The Hinemos Manager can be installed or upgraded using the following commands.
 
 See the install document for details.
 
-## ver. 7.1 New Features (Release Number: 2)
+## Release Notes
 
-No new features have been added.
-
-## ver. 7.1 Improvements (Release Number: 2)
-
-- Repository
-  - #7119031 Add an option to control whether nodes are disabled when communication with agents times out in the DHCP support feature
-
-- Calendar
-  - #7119223 Improve display performance for calendars containing a large number of detailed settings with substitution enabled
-
-- Maintenance
-  - #7120381 Enhance hinemos_clear_tmp.sh/ps1 to display a list and count of data to be cleared
-
-- Self-check
-  - #7119973 Add SNMPv3 support for SNMP polling used by the Manager's self-check feature
-  - #7122015 Improve the self-check feature to help users identify incorrect SNMP connection settings
-
-- Account
-  - #7122433 Restrict users who do not belong to the Administrators role from modifying the Administrators role and its member users
-
-For details, refer to [release note](https://github.com/hinemos/hinemos/releases).
+See the [release notes](https://github.com/hinemos/hinemos/releases) for changes in each version. Each security release includes the source code for the fix and the build instructions.
 
 ## Documentation
 
 English manuals will be available soon.
+
+[Hinemos Basic Features Manual (Japanese, PDF)](https://github.com/hinemos/hinemos/releases/download/v7.1.2_2/ja_Base_Linux_7.1_rev23.pdf)
 
 ## License
 

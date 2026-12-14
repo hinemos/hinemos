@@ -42,7 +42,7 @@ public class TimeStringConverter {
 			SimpleDateFormat sdfHH = new SimpleDateFormat(DateTimeFormatConstant.HR);
 			sdfHH.setTimeZone(utc0);
 			SimpleDateFormat sdfMmSs = new SimpleDateFormat(DateTimeFormatConstant.MIN_SEC);
-			sdfHH.setTimeZone(utc0);
+			sdfMmSs.setTimeZone(utc0);
 
 			long hour24 = 24 * 60 * 60 * 1000;
 			long msecTime = timeValue.getTime() + HinemosTime.getTimeZoneOffset();
