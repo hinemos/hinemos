@@ -9,8 +9,8 @@
 package com.clustercontrol.commons.util;
 
 import java.util.ArrayList;
+import java.util.Base64;
 
-import org.apache.commons.codec.binary.Base64;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 
@@ -64,6 +64,7 @@ public class HttpBasicAuthenticator {
 		}
 
 		account = getAccount(authzHeader);
+		// getAccount()で区切りを検証済み。パスワード中のコロンを残すため、最初のコロンで分離する。
 		int firstColon = account.indexOf(":");
 		username = account.substring(0, firstColon);
 		password = account.substring(firstColon + 1);
@@ -117,20 +118,40 @@ public class HttpBasicAuthenticator {
 
 	/**
 	 * username + ":" + password という形でアカウントを取得する。
+	 * RESTと従来WebServiceで共通の形式検証を行い、不正な入力はInvalidUserPassとする。
 	 * 
 	 * @param accountBase64
 	 *            account = "Basic SElORU1PU19BR0VOVDpISU5FTU9TX0FHRU5U" という形式
 	 * @return
 	 */
 	public static String getAccount(String accountBase64) throws InvalidUserPass {
-		String methodName = Thread.currentThread().getStackTrace()[1].getMethodName();
-
 		m_log.trace("accountBase64 : " + accountBase64);
-		if (!"Basic".equalsIgnoreCase(accountBase64.split(" ")[0])) {
-			m_log.info(methodName + DELIMITER + "Basic auth does not exist : " + accountBase64.split(" ")[0]);
+		// 入力値や復号エラーの詳細を、認証エラーのメッセージへ含めない。
+		String message = "Invalid Basic authentication information.";
+		if (accountBase64 == null) {
+			throw new InvalidUserPass(message);
 		}
-		accountBase64 = accountBase64.split(" ")[1];
-		return new String(Base64.decodeBase64(accountBase64));
+		// 複数の通常スペースは許容するが、方式名と認証情報以外の余分な項目は拒否する。
+		String[] credentials = accountBase64.trim().split(" +", -1);
+		if (credentials.length != 2 || !"Basic".equalsIgnoreCase(credentials[0])
+				|| credentials[1].isEmpty()) {
+			throw new InvalidUserPass(message);
+		}
+		String account;
+		try {
+			// 不正文字を読み飛ばさず検出するため、Java標準の通常デコーダーを使う。
+			// 復号後の文字コードは、既存どおり既定の文字コードを使用する。
+			account = new String(Base64.getDecoder().decode(credentials[1]));
+		} catch (IllegalArgumentException e) {
+			// 形式不正を認証エラーへ変換し、RESTでは401、WebServiceでは既存の例外経路で拒否する。
+			throw new InvalidUserPass(message);
+		}
+		// 区切りの欠落による後続のsubstring()の例外を防ぐ。
+		// ユーザー名・パスワードの空文字の可否は、後続の認証処理で判定する。
+		if (account.indexOf(':') < 0) {
+			throw new InvalidUserPass(message);
+		}
+		return account;
 	}
 
 	/**

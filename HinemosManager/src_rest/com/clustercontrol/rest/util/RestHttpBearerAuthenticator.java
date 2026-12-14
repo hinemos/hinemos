@@ -170,8 +170,11 @@ public class RestHttpBearerAuthenticator {
 		}
 		// トークン取得
 		String accessToken = null;
-		String[] tokenGetwork = authzHeader.split(" ");
-		if (authzHeader.startsWith("Bearer") && tokenGetwork.length == 2) {
+		// 上位の方式選択と同じく完全一致で判定し、BearerXYZ等を受理しない。
+		// 大小文字の違いと複数の通常スペースは許容するが、トークンの欠落や余分な項目は拒否する。
+		String[] tokenGetwork = authzHeader.trim().split(" +", -1);
+		if (tokenGetwork.length == 2 && "Bearer".equalsIgnoreCase(tokenGetwork[0])
+				&& !tokenGetwork[1].isEmpty()) {
 			accessToken = tokenGetwork[1];
 		} else {
 			String message = MessageConstant.MESSAGE_USER_AUTH_BEARER_IS_INVALID.getMessage();
